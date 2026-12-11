@@ -4,7 +4,7 @@
 // never passes through the 知交 gateway and requests skip the tunnel
 // entirely. The prompts are the desktop server's own (server/prompts.ts) —
 // imported, not copied, so this adds no fourth prompt copy to keep in sync.
-import { buildAskMessages, buildTranslationMessages } from "../../server/prompts";
+import { buildAskMessages, buildGuideMessages, buildTranslationMessages } from "../../server/prompts";
 import type { ChatMessage } from "../../server/providers/types";
 import { disablesQwenThinking } from "./models";
 import type { ConnectionTestResult } from "../types";
@@ -209,6 +209,14 @@ export function streamByokAsk(
     0.5,
     handlers,
   );
+}
+
+export function streamByokGuide(
+  target: ByokTarget,
+  paperText: string,
+  handlers: StreamHandlers,
+): Promise<void> {
+  return streamChatCompletion(target, buildGuideMessages(paperText), 0.3, handlers);
 }
 
 // 「测试连接」: one tiny non-streaming completion. It exercises exactly the

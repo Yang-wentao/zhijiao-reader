@@ -245,7 +245,7 @@ function splitParagraphs(content: string) {
     .filter(Boolean);
 }
 
-function copyWithFallback(text: string) {
+export function copyWithFallback(text: string) {
   const textarea = document.createElement("textarea");
   textarea.value = text;
   textarea.setAttribute("readonly", "true");
@@ -266,7 +266,7 @@ function renderRichContent(content: string) {
   return renderParagraphs(content);
 }
 
-function normalizeMathMarkdown(content: string) {
+export function normalizeMathMarkdown(content: string) {
   const normalized = promoteInlineTagToDisplay(
     content
       .replace(/\\\\\[((?:.|\n)+?)\\\\\]/g, (_, math) => `$$${math.trim()}$$`)

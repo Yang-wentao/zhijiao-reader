@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { SpecialZoomLevel, Worker, Viewer, type RenderPageProps } from "@react-pdf-viewer/core";
+import { SpecialZoomLevel, Worker, Viewer, type Plugin, type RenderPageProps } from "@react-pdf-viewer/core";
 import { searchPlugin } from "@react-pdf-viewer/search";
 import "@react-pdf-viewer/core/lib/styles/index.css";
 import "@react-pdf-viewer/search/lib/styles/index.css";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.js?url";
 import { IS_WEB_BUILD } from "../lib/appMode";
+import { installSelectionStabilizer } from "../lib/selectionStabilizer";
+import { registerPaperDoc, registerPaperJump } from "../lib/paperRegistry";
+import type { PdfDocLike } from "../lib/paperText";
 import type { HighlightRect, PdfContextSelection, PdfHighlight, PdfTabSummary } from "../types";
 
 // A paper to try the reader on when the visitor has none to hand. Served by
@@ -375,6 +378,16 @@ function PdfTabViewer({
     isActiveRef.current = isActive;
   }, [isActive]);
 
+  // Hands App the loaded pdf.js document (for the 论文导读卡's text) and the
+  // viewer's jumpToPage (for its 章节导航 links), keyed by tab.
+  const paperPlugin = useMemo<Plugin>(
+    () => ({
+      install: (functions) => registerPaperJump(tabId, functions.jumpToPage),
+      onDocumentLoad: ({ doc }) => registerPaperDoc(tabId, doc as unknown as PdfDocLike),
+    }),
+    [tabId],
+  );
+
   useEffect(() => {
     isViewerSettledRef.current = false;
     const timer = window.setTimeout(() => {
@@ -485,6 +498,15 @@ function PdfTabViewer({
       isRestoringRef.current = false;
     };
   }, [isActive, initialScrollTop]);
+
+  // Stop drag-selection from jumping to the page top (or painting the whole
+  // next page blue) when the pointer crosses a gap between lines or pages.
+  useEffect(() => {
+    if (!isActive) return;
+    const container = containerRef.current;
+    if (!container) return;
+    return installSelectionStabilizer(container);
+  }, [isActive]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -657,7 +679,7 @@ function PdfTabViewer({
           if (!isViewerSettledRef.current) return;
           onPageIndexChange?.(tabId, event.currentPage);
         }}
-        plugins={[searchPluginInstance]}
+        plugins={[searchPluginInstance, paperPlugin]}
       />
       {isActive ? (
         <CommentGutter

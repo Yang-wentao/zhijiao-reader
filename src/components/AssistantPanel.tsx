@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { CloudBalance, PassageCard as PassageCardType, ProviderName } from "../types";
+import type { CloudBalance, PaperGuide, PassageCard as PassageCardType, ProviderName } from "../types";
+import { GuideCard } from "./GuideCard";
 import { PassageCard } from "./PassageCard";
 import { displayModelName } from "../lib/models";
 
@@ -20,6 +21,14 @@ type AssistantPanelProps = {
   onToggle: (cardId: string) => void;
   onRetry: (cardId: string) => void;
   onNotice: (message: string) => void;
+  // 论文导读卡 for the active PDF. `canGenerateGuide` is false when no PDF is
+  // open or the build doesn't support guides (desktop for now).
+  guide?: PaperGuide | null;
+  canGenerateGuide?: boolean;
+  onGenerateGuide?: () => void;
+  onGuideJump?: (pageNumber: number) => void;
+  onGuideToggle?: () => void;
+  onGuideClose?: () => void;
 };
 
 // Discrete levels (1..N) for the right-pane font + line-height. We use levels
@@ -47,7 +56,14 @@ export function AssistantPanel({
   onToggle,
   onRetry,
   onNotice,
+  guide = null,
+  canGenerateGuide = false,
+  onGenerateGuide = () => {},
+  onGuideJump = () => {},
+  onGuideToggle = () => {},
+  onGuideClose = () => {},
 }: AssistantPanelProps) {
+  const hasStack = cards.length > 0 || guide != null;
   const cardStackRef = useRef<HTMLDivElement | null>(null);
   const previousCardCountRef = useRef(cards.length);
   const [isScrolledDown, setIsScrolledDown] = useState(false);
@@ -90,7 +106,7 @@ export function AssistantPanel({
     handler();
     el.addEventListener("scroll", handler, { passive: true });
     return () => el.removeEventListener("scroll", handler);
-  }, [cards.length]);
+  }, [cards.length, hasStack]);
 
   // Close the typography popover when the user clicks anywhere outside of it.
   useEffect(() => {
@@ -134,6 +150,23 @@ export function AssistantPanel({
             <h1>知交文献阅读</h1>
           </div>
           <div className="assistant-header-actions">
+            {canGenerateGuide ? (
+              <button
+                type="button"
+                className={`guide-trigger ${guide ? "" : "is-fresh"}`.trim()}
+                onClick={() => {
+                  if (guide) {
+                    if (guide.collapsed) onGuideToggle();
+                    safeScrollToTop(cardStackRef.current);
+                  } else {
+                    onGenerateGuide();
+                  }
+                }}
+                title={guide ? "查看这篇论文的导读卡" : "请 AI 通读全文，生成研究问题、方法、结论和章节导航"}
+              >
+                {guide ? "论文导读" : "生成论文导读卡"}
+              </button>
+            ) : null}
             <div className="typography-control" ref={typoRef}>
               <button
                 type="button"
@@ -193,7 +226,7 @@ export function AssistantPanel({
           已经打开 20 张以上卡片，建议关闭旧的以保持流畅。
         </div>
       ) : null}
-      {cards.length === 0 ? (
+      {!hasStack ? (
         <div className="empty-state empty-state-panel">
           <h2>在左侧 PDF 中选取一段文字</h2>
           {translationTrigger === "menu" ? (
@@ -209,6 +242,16 @@ export function AssistantPanel({
         </div>
       ) : (
         <div ref={cardStackRef} className="card-stack">
+          {guide ? (
+            <GuideCard
+              guide={guide}
+              onJumpToPage={onGuideJump}
+              onRegenerate={onGenerateGuide}
+              onToggle={onGuideToggle}
+              onClose={onGuideClose}
+              onNotice={onNotice}
+            />
+          ) : null}
           {cards.map((card) => (
             <PassageCard
               key={card.id}
@@ -223,7 +266,7 @@ export function AssistantPanel({
           ))}
         </div>
       )}
-      {isScrolledDown && cards.length > 0 ? (
+      {isScrolledDown && hasStack ? (
         <button
           type="button"
           className="scroll-to-top-fab"

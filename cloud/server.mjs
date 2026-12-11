@@ -4,7 +4,7 @@
 import express from "express";
 import { loadEnv, CLOUD_DIR } from "./env.mjs";
 import { CloudDb } from "./db.mjs";
-import { buildAskMessages, buildTranslationMessages } from "./prompts.mjs";
+import { buildAskMessages, buildGuideMessages, buildTranslationMessages } from "./prompts.mjs";
 import { streamChat, estimateTokens, DeepSeekError } from "./deepseek.mjs";
 import { AuthThrottle, RateLimiter } from "./ratelimit.mjs";
 import { join } from "node:path";
@@ -12,6 +12,9 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 const MAX_SELECTION_CHARS = 8000;
 const MAX_HISTORY_TURNS = 40;
+// 论文导读卡: the client sends the paper's extracted text, already trimmed to
+// ~60k chars; anything much longer is refused rather than silently billed.
+const MAX_GUIDE_CHARS = 80000;
 const HEARTBEAT_MS = 10_000;
 const SWEEP_INTERVAL_MS = 5 * 60_000;
 
@@ -146,7 +149,7 @@ export function createApp({
 
   // Rate limiting guards the streaming endpoints only — /me is cheap and gets
   // polled by the settings screen.
-  app.use(["/v1/translate", "/v1/ask"], (req, res, next) => {
+  app.use(["/v1/translate", "/v1/ask", "/v1/guide"], (req, res, next) => {
     const verdict = rateLimiter.check(req.codeRow.code);
     if (!verdict.ok) {
       console.log(
@@ -224,6 +227,26 @@ export function createApp({
       kind: "ask",
       temperature: 0.5,
       messages: buildAskMessages(selectionText, pageNumber, question, history),
+    });
+  });
+
+  app.post("/v1/guide/stream", async (req, res) => {
+    const paperText = typeof req.body?.paperText === "string" ? req.body.paperText.trim() : "";
+    if (!paperText) {
+      res.status(400).json({ error: "没有收到论文内容。" });
+      return;
+    }
+    if (paperText.length > MAX_GUIDE_CHARS) {
+      res.status(400).json({ error: "论文内容太长了，请刷新页面后重试。" });
+      return;
+    }
+    await streamToClient(req, res, {
+      db,
+      config,
+      rateLimiter,
+      kind: "guide",
+      temperature: 0.3,
+      messages: buildGuideMessages(paperText),
     });
   });
 

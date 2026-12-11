@@ -139,7 +139,7 @@ async function refresh() {
     }).join("");
 
     $("usageTable").querySelector("tbody").innerHTML = usage.map((u) => `<tr>
-      <td>${fmtTime(u.ts)}</td><td>${u.label || u.code}</td><td>${u.kind === "translate" ? "翻译" : "追问"}</td>
+      <td>${fmtTime(u.ts)}</td><td>${u.label || u.code}</td><td>${u.kind === "translate" ? "翻译" : u.kind === "guide" ? "导读" : "追问"}</td>
       <td class="num">${fmt(u.input_tokens)}</td><td class="num">${fmt(u.output_tokens)}</td>
       <td class="muted">${u.ip || "—"}</td><td class="muted">${u.model}</td>
     </tr>`).join("") || '<tr><td colspan="7" class="muted">还没有请求记录</td></tr>';

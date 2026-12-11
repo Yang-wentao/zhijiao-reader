@@ -6,6 +6,8 @@ import { PdfPane } from "./components/PdfPane";
 import { SplitLayout } from "./components/SplitLayout";
 import { IS_WEB_BUILD } from "./lib/appMode";
 import { splitIntoReadableChunks as splitStreamChunks } from "./lib/streaming";
+import { buildGuideInput, extractPaper, hashText } from "./lib/paperText";
+import { forgetPaper, getPaperDoc, jumpToPaperPage } from "./lib/paperRegistry";
 import {
   appendNote,
   fetchAppConfig,
@@ -13,6 +15,7 @@ import {
   fetchConnectionSettings,
   fetchHighlights,
   saveConnectionSettings,
+  streamGuide,
   streamAsk,
   streamTranslation,
   syncHighlights,
@@ -30,6 +33,7 @@ import type {
   CloudBalance,
   ConnectionSettings,
   OpenedPdf,
+  PaperGuide,
   PassageCard,
   PdfContextSelection,
   PdfHighlight,
@@ -86,6 +90,8 @@ export default function App() {
   // deliberately NOT surfaced here; it lives in Settings → 测试连接.
   const [cloudBalance, setCloudBalance] = useState<CloudBalance | null>(null);
   const [tabs, setTabs] = useState<PdfTab[]>([]);
+  // 论文导读卡 per tab id (web build).
+  const [guides, setGuides] = useState<Record<string, PaperGuide>>({});
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [ratio, setRatio] = useState(0.68);
   const [toast, setToast] = useState<string | null>(null);
@@ -228,6 +234,97 @@ export default function App() {
     [activeTabId, tabs],
   );
   const cards = activeTab?.cards ?? [];
+  const activeGuide = activeTab ? guides[activeTab.id] ?? null : null;
+
+  function updateGuide(tabId: string, update: (guide: PaperGuide) => PaperGuide) {
+    setGuides((current) => (current[tabId] ? { ...current, [tabId]: update(current[tabId]) } : current));
+  }
+
+  async function handleGenerateGuide(force = false) {
+    if (!activeTab) return;
+    const tabId = activeTab.id;
+    const existing = guides[tabId];
+    if (existing && (existing.status === "extracting" || existing.status === "streaming")) return;
+    const doc = getPaperDoc(tabId);
+    if (!doc) {
+      setToast("PDF 还在加载，请稍等几秒再试。");
+      return;
+    }
+    setGuides((current) => ({
+      ...current,
+      [tabId]: {
+        status: "extracting",
+        text: "",
+        error: null,
+        pageCount: doc.numPages,
+        truncated: false,
+        timing: null,
+        collapsed: false,
+        fromCache: false,
+      },
+    }));
+    const fail = (message: string) =>
+      updateGuide(tabId, (guide) => ({ ...guide, status: "error", error: message }));
+
+    let input: ReturnType<typeof buildGuideInput>;
+    try {
+      input = buildGuideInput(activeTab.fileName, await extractPaper(doc));
+    } catch {
+      fail("读取 PDF 文字失败，请重新打开文件后再试。");
+      return;
+    }
+    if (input.text.replace(/<<第 \d+ 页>>|\s/g, "").length < 500) {
+      fail("这份 PDF 几乎没有可选中的文字（可能是扫描版），暂时无法生成导读卡。");
+      return;
+    }
+    const cacheKey = hashText(input.text);
+    const cached = force ? null : readGuideCache(cacheKey);
+    if (cached) {
+      updateGuide(tabId, (guide) => ({
+        ...guide,
+        status: "done",
+        text: cached.text,
+        pageCount: input.pageCount,
+        truncated: input.truncated,
+        fromCache: true,
+      }));
+      return;
+    }
+    updateGuide(tabId, (guide) => ({
+      ...guide,
+      status: "streaming",
+      pageCount: input.pageCount,
+      truncated: input.truncated,
+    }));
+    const timer = startRequestTimer();
+    let text = "";
+    try {
+      await streamGuide(input.text, {
+        onDelta: (chunk) => {
+          timer.markChunk();
+          text += chunk;
+          const snapshot = text;
+          updateGuide(tabId, (guide) => ({ ...guide, text: snapshot }));
+        },
+        onDone: () => {},
+      });
+      if (!text.trim()) {
+        throw new Error("模型没有返回内容，请重试。");
+      }
+      const timing = timer.finish();
+      updateGuide(tabId, (guide) => ({ ...guide, status: "done", text, timing }));
+      writeGuideCache(cacheKey, text);
+    } catch (error) {
+      fail(error instanceof Error ? error.message : "生成导读卡失败，请重试。");
+    }
+  }
+
+  function handleGuideJump(pageNumber: number) {
+    if (!activeTab) return;
+    if (!jumpToPaperPage(activeTab.id, pageNumber - 1)) {
+      setToast("PDF 还在加载，请稍后再试。");
+    }
+  }
 
   const selectedCardById = useMemo(() => {
     const entries = new Map<string, PassageCard>();
@@ -889,6 +986,13 @@ export default function App() {
         return current;
       }
       URL.revokeObjectURL(current[closingIndex].fileUrl);
+      forgetPaper(tabId);
+      setGuides((guidesNow) => {
+        if (!guidesNow[tabId]) return guidesNow;
+        const next = { ...guidesNow };
+        delete next[tabId];
+        return next;
+      });
       const nextTabs = current.filter((tab) => tab.id !== tabId);
       if (activeTabId === tabId) {
         const fallbackTab = nextTabs[Math.max(0, closingIndex - 1)] ?? nextTabs[0] ?? null;
@@ -961,6 +1065,22 @@ export default function App() {
             onToggle={(cardId) => dispatchCardAction({ type: "toggle_card", cardId })}
             onRetry={handleRetry}
             onNotice={setToast}
+            guide={activeGuide}
+            // 论文导读卡 is web-only for now (desktop providers have no guide route yet).
+            canGenerateGuide={IS_WEB_BUILD && activeTab != null}
+            onGenerateGuide={() => void handleGenerateGuide(activeGuide != null)}
+            onGuideJump={handleGuideJump}
+            onGuideToggle={() =>
+              activeTab && updateGuide(activeTab.id, (guide) => ({ ...guide, collapsed: !guide.collapsed }))
+            }
+            onGuideClose={() =>
+              activeTab &&
+              setGuides((current) => {
+                const next = { ...current };
+                delete next[activeTab.id];
+                return next;
+              })
+            }
           />
         }
       />
@@ -1017,6 +1137,40 @@ async function appendChunkWithCadence(
 
 function splitIntoReadableChunks(text: string) {
   return splitStreamChunks(text);
+}
+
+// Finished guides are cached in this browser by a hash of the paper text, so
+// reopening the same paper shows its guide instantly without another request.
+const GUIDE_CACHE_KEY = "zhijiao-guide-cache";
+const GUIDE_CACHE_LIMIT = 20;
+type GuideCacheEntry = { text: string; savedAt: number };
+
+function readGuideCacheMap(): Record<string, GuideCacheEntry> {
+  try {
+    const raw = window.localStorage?.getItem(GUIDE_CACHE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, GuideCacheEntry>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function readGuideCache(key: string): GuideCacheEntry | null {
+  const entry = readGuideCacheMap()[key];
+  return entry && typeof entry.text === "string" && entry.text ? entry : null;
+}
+
+function writeGuideCache(key: string, text: string) {
+  try {
+    const map = readGuideCacheMap();
+    map[key] = { text, savedAt: Date.now() };
+    const kept = Object.entries(map)
+      .sort((a, b) => b[1].savedAt - a[1].savedAt)
+      .slice(0, GUIDE_CACHE_LIMIT);
+    window.localStorage?.setItem(GUIDE_CACHE_KEY, JSON.stringify(Object.fromEntries(kept)));
+  } catch {
+    // Storage full or unavailable — the guide still shows, it just isn't kept.
+  }
 }
 
 function sleep(ms: number) {

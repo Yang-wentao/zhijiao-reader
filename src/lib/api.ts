@@ -1,6 +1,6 @@
 import { IS_WEB_BUILD } from "./appMode";
 import { readSseStream } from "./sse";
-import { streamByokAsk, streamByokTranslation } from "./byok";
+import { streamByokAsk, streamByokGuide, streamByokTranslation } from "./byok";
 import {
   loadWebSettings,
   webAuthHeaders,
@@ -276,6 +276,20 @@ export async function streamAsk(
     return streamRequest("/v1/ask/stream", payload, handlers, webAuthHeaders());
   }
   return streamRequest("/api/ask/stream", payload, handlers);
+}
+
+// 论文导读卡. Web build only for now: 知交订阅 goes through the gateway's
+// /v1/guide/stream, a bring-your-own-key provider calls its API directly.
+
+export async function streamGuide(paperText: string, handlers: StreamHandlers) {
+  if (!IS_WEB_BUILD) {
+    throw new Error("桌面版暂不支持论文导读卡，请使用网页版。");
+  }
+  const byok = webByokTarget(loadWebSettings());
+  if (byok) {
+    return streamByokGuide(byok, paperText, handlers);
+  }
+  return streamRequest("/v1/guide/stream", { paperText }, handlers, webAuthHeaders());
 }
 
 async function streamRequest(

@@ -717,3 +717,55 @@ test("GET /v1/public-code needs no subscription code and hides when empty", asyn
   upstream.close();
   db.close();
 });
+
+test("guide stream: sends the paper with the guide prompt and bills kind=guide", async () => {
+  const db = new CloudDb(":memory:");
+  const code = db.createCode({ label: "guide", quotaTokens: 100000 }).code;
+  let upstreamBody = null;
+  const upstream = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      upstreamBody = JSON.parse(raw);
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "## 一句话概括" } }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: {} }], usage: { prompt_tokens: 30, completion_tokens: 5 } })}\n\n`);
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  const server = await startApp(db, upstream.address().port);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const headers = { "Content-Type": "application/json", Authorization: `Bearer ${code}` };
+
+  const ok = await fetch(`${base}/v1/guide/stream`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ paperText: "<<第 1 页>>\nA Bayesian design" }),
+  });
+  assert.equal(ok.status, 200);
+  assert.ok((await ok.text()).includes("一句话概括"));
+  assert.equal(upstreamBody.messages[0].role, "system");
+  assert.ok(upstreamBody.messages[0].content.includes("论文导读卡"));
+  assert.ok(upstreamBody.messages[1].content.includes("A Bayesian design"));
+  const usage = db.recentUsage(5);
+  assert.equal(usage[0].kind, "guide");
+
+  const empty = await fetch(`${base}/v1/guide/stream`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ paperText: "  " }),
+  });
+  assert.equal(empty.status, 400);
+  const tooLong = await fetch(`${base}/v1/guide/stream`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ paperText: "x".repeat(80001) }),
+  });
+  assert.equal(tooLong.status, 400);
+
+  server.close();
+  upstream.close();
+  db.close();
+});

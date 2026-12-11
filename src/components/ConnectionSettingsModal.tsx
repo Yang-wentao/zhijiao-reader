@@ -721,8 +721,8 @@ export function ConnectionSettingsModal({
         <p className="settings-key-hint">
           {IS_WEB_BUILD
             ? activeProvider === "cloud"
-              ? "订阅码只存在这个浏览器里。翻译时只发送你选中的文字，PDF 文件不会上传。"
-              : "API key 只存在这个浏览器里。翻译时只把你选中的文字直接发给模型服务商，PDF 文件不会上传。"
+              ? "订阅码只存在这个浏览器里。翻译时只发送你选中的文字；生成论文导读卡时会发送论文的文字内容。PDF 文件本身不会上传。"
+              : "API key 只存在这个浏览器里。翻译时只把你选中的文字直接发给模型服务商；生成论文导读卡时会发送论文的文字内容。PDF 文件本身不会上传。"
             : activeProvider === "cloud"
               ? "订阅码仅保存在本机的用户配置目录。使用知交订阅时，选中的段落会发送到知交订阅服务器以调用模型；PDF 文件本身始终留在本地。"
               : "API key 与 Obsidian vault 路径仅保存在本机的用户配置目录，不会随项目同步、不会上传到任何服务器。"}

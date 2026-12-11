@@ -236,3 +236,15 @@ export type CloudBalance = {
   remainingTokens: number;
   period: string;
 };
+
+// 论文导读卡 for one open PDF (web build). Lives in App state per tab.
+export type PaperGuide = {
+  status: "extracting" | "streaming" | "done" | "error";
+  text: string;
+  error: string | null;
+  pageCount: number;
+  truncated: boolean;
+  timing: MessageTiming | null;
+  collapsed: boolean;
+  fromCache: boolean;
+};
