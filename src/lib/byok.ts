@@ -216,7 +216,11 @@ export function streamByokGuide(
   paperText: string,
   handlers: StreamHandlers,
 ): Promise<void> {
-  return streamChatCompletion(target, buildGuideMessages(paperText), 0.3, handlers);
+  // The guide thinks first on DeepSeek (one request per paper, quality over
+  // speed) — same choice as the gateway's guideThinkingMode.
+  const guideTarget: ByokTarget =
+    target.provider === "deepseek" ? { ...target, thinkingMode: "enabled" } : target;
+  return streamChatCompletion(guideTarget, buildGuideMessages(paperText), 0.3, handlers);
 }
 
 // 「测试连接」: one tiny non-streaming completion. It exercises exactly the

@@ -749,6 +749,9 @@ test("guide stream: sends the paper with the guide prompt and bills kind=guide",
   assert.equal(upstreamBody.messages[0].role, "system");
   assert.ok(upstreamBody.messages[0].content.includes("论文导读卡"));
   assert.ok(upstreamBody.messages[1].content.includes("A Bayesian design"));
+  // Guides think first even though the deployment's default is disabled.
+  assert.deepEqual(upstreamBody.thinking, { type: "enabled" });
+  assert.equal(upstreamBody.temperature, undefined);
   const usage = db.recentUsage(5);
   assert.equal(usage[0].kind, "guide");
 

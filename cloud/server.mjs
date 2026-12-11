@@ -246,6 +246,9 @@ export function createApp({
       rateLimiter,
       kind: "guide",
       temperature: 0.3,
+      // A guide is one request per paper where quality matters more than
+      // speed, so it thinks first (translation / ask keep the faster default).
+      thinkingMode: config.guideThinkingMode ?? "enabled",
       messages: buildGuideMessages(paperText),
     });
   });
@@ -356,7 +359,7 @@ function attachAdminRoutes(app, { db, adminToken, adminThrottle }) {
   });
 }
 
-async function streamToClient(req, res, { db, config, rateLimiter, kind, temperature, messages }) {
+async function streamToClient(req, res, { db, config, rateLimiter, kind, temperature, messages, thinkingMode }) {
   const row = req.codeRow;
   const ip = clientIp(req);
   if (!db.hasQuotaRemaining(row)) {
@@ -397,7 +400,7 @@ async function streamToClient(req, res, { db, config, rateLimiter, kind, tempera
       model: config.model,
       baseUrl: config.baseUrl,
       temperature,
-      thinkingMode: config.thinkingMode,
+      thinkingMode: thinkingMode ?? config.thinkingMode,
       signal: upstreamAbort.signal,
     });
     for await (const event of stream) {
@@ -457,6 +460,8 @@ export function loadConfigFromEnv(env = process.env) {
     model: env.DEEPSEEK_MODEL || "deepseek-v4-flash",
     baseUrl: env.DEEPSEEK_BASE_URL || "https://api.deepseek.com",
     thinkingMode: env.DEEPSEEK_THINKING_MODE === "enabled" ? "enabled" : "disabled",
+    // 论文导读卡 thinks by default; set DEEPSEEK_GUIDE_THINKING_MODE=disabled to turn it off.
+    guideThinkingMode: env.DEEPSEEK_GUIDE_THINKING_MODE === "disabled" ? "disabled" : "enabled",
     port: Number(env.PORT || 8787),
     dbPath: env.CLOUD_DB_PATH || join(CLOUD_DIR, "data", "zhijiao-cloud.db"),
     adminToken: env.ADMIN_TOKEN?.trim() || "",
