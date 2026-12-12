@@ -6,13 +6,16 @@ import type { PdfDocLike } from "./paperText";
 
 type PaperHandle = {
   doc?: PdfDocLike;
+  onReady?: (doc: PdfDocLike) => void;
   jumpToPage?: (pageIndex: number) => Promise<void> | void;
 };
 
 const handles = new Map<string, PaperHandle>();
 
 export function registerPaperDoc(tabId: string, doc: PdfDocLike) {
-  handles.set(tabId, { ...handles.get(tabId), doc });
+  const handle = handles.get(tabId);
+  handles.set(tabId, { ...handle, doc });
+  handle?.onReady?.(doc);
 }
 
 export function registerPaperJump(tabId: string, jumpToPage: PaperHandle["jumpToPage"]) {
@@ -23,8 +26,34 @@ export function forgetPaper(tabId: string) {
   handles.delete(tabId);
 }
 
-export function getPaperDoc(tabId: string): PdfDocLike | undefined {
-  return handles.get(tabId)?.doc;
+// A tab owns at most one guide request. Resolve it from pdf.js, including
+// when the request was made before the viewer installed its plug-in.
+export function waitForPaperDoc(tabId: string, signal: AbortSignal): Promise<PdfDocLike> {
+  signal.throwIfAborted();
+  const handle = handles.get(tabId);
+  if (handle?.doc) return Promise.resolve(handle.doc);
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("PDF 加载超时，请在文档打开后重新生成导读。"));
+    }, 45000);
+    function cleanup() {
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+      const current = handles.get(tabId);
+      if (current?.onReady === ready) delete current.onReady;
+    }
+    function ready(doc: PdfDocLike) {
+      cleanup();
+      resolve(doc);
+    }
+    function cancel() {
+      cleanup();
+      reject(signal.reason);
+    }
+    signal.addEventListener("abort", cancel, { once: true });
+    handles.set(tabId, { ...handle, onReady: ready });
+  });
 }
 
 export function jumpToPaperPage(tabId: string, pageIndex: number): boolean {

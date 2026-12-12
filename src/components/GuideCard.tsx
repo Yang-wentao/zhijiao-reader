@@ -86,9 +86,9 @@ export function GuideCard({ guide, onJumpToPage, onRegenerate, onToggle, onClose
       </header>
       {!guide.collapsed ? (
         <div className="guide-body">
-          {guide.status === "extracting" ? <p className="guide-status">正在读取论文文字…</p> : null}
+          {guide.status === "extracting" ? <p className="guide-status">{guide.pageCount ? "正在读取论文文字…" : "正在加载 PDF，完成后将自动生成导读…"}</p> : null}
           {guide.status === "streaming" && !guide.text ? (
-            <p className="guide-status">正在通读全文并思考，生成导读卡（通常 10 秒左右）…</p>
+            <p className="guide-status">正在梳理研究问题、方法和章节导航…</p>
           ) : null}
           {guide.text ? (
             <div className="guide-markdown">

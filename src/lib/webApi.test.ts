@@ -7,6 +7,7 @@ import {
   formatTokenCount,
   loadWebSettings,
   saveWebSettings,
+  prepareDemoConnection,
   webFetchCloudBalance,
   webFetchPublicCode,
   webSaveConnectionSettings,
@@ -275,7 +276,10 @@ describe("public trial code", () => {
       code: "ZJ-PUB-1",
       expiresAt: "2026-10-31T07:00:00.000Z",
     });
-    expect(fetchMock).toHaveBeenCalledWith("/v1/public-code", { cache: "no-store" });
+    expect(fetchMock).toHaveBeenCalledWith("/v1/public-code", {
+      cache: "no-store",
+      signal: expect.any(AbortSignal),
+    });
   });
 
   it("is null when none is on offer or the gateway is unreachable", async () => {
@@ -293,5 +297,48 @@ describe("public trial code", () => {
   it("formats the deadline in local time", () => {
     const local = new Date(2026, 9, 31, 9, 5);
     expect(formatExpiry(local.toISOString())).toBe("10月31日 09:05");
+  });
+});
+
+describe("custom browser connection", () => {
+  it("validates, tests and restores an independent custom endpoint and guide preference", async () => {
+    const request = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ choices: [{}] }) });
+    vi.stubGlobal("fetch", request);
+    const settings = buildWebConnectionSettings(defaultWebSettings());
+    settings.activeProvider = "custom";
+    settings.custom = { label: "Lab", model: "paper", apiKey: "test-only", baseUrl: "https://example.org/v1/" };
+    settings.preferences.autoGuide = true;
+    expect((await webTestConnectionSettings(settings)).ok).toBe(true);
+    expect(request.mock.calls[0][0]).toBe("https://example.org/v1/chat/completions");
+    expect(request.mock.calls[0][1].headers.Authorization).toBe("Bearer test-only");
+    const config = await webSaveConnectionSettings(settings);
+    expect(config.connectionLabel).toBe("Lab · paper");
+    expect(buildWebConnectionSettings(loadWebSettings())).toEqual(settings);
+    expect(request).toHaveBeenCalledTimes(1);
+    settings.custom.baseUrl = "http://example.org/v1";
+    await expect(webSaveConnectionSettings(settings)).rejects.toThrow("HTTPS");
+    expect(loadWebSettings().custom.baseUrl).toBe("https://example.org/v1/");
+  });
+});
+
+describe("sample connection", () => {
+  it("keeps a manually saved code and does not query public codes", async () => {
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    saveWebSettings({ ...defaultWebSettings(), activationCode: "ZJ-PRIVATE" });
+    expect((await prepareDemoConnection())?.isReady).toBe(true);
+    expect(request).not.toHaveBeenCalled();
+    expect(loadWebSettings().activationCode).toBe("ZJ-PRIVATE");
+  });
+
+  it("can refresh a public trial without turning on automatic sharing of personal papers", async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ code: "ZJ-A" }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ code: "ZJ-B" }) });
+    vi.stubGlobal("fetch", request);
+    await prepareDemoConnection();
+    expect(loadWebSettings().activationCode).toBe("ZJ-A");
+    await prepareDemoConnection();
+    expect(loadWebSettings()).toMatchObject({ activationCode: "ZJ-B", autoGuide: false });
   });
 });

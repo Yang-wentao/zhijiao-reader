@@ -5,12 +5,13 @@
 // involved. In dev (`npm run dev:web`) Vite proxies /v1 to the production
 // gateway instead.
 //
-// Besides 知交订阅 (the default), the web offers two bring-your-own-key
-// providers — DeepSeek and 交大 SJTU API — that the browser calls directly
+// Besides 知交订阅 (the default), the web offers bring-your-own-key
+// providers — DeepSeek, 交大 SJTU API and custom endpoints — that the browser calls directly
 // (see byok.ts). The other desktop providers stay desktop-only.
 import {
   BYOK_BASE_URLS,
   testByokConnection,
+  validateCustomConnection,
   type ByokProvider,
   type ByokTarget,
 } from "./byok";
@@ -32,8 +33,11 @@ export type WebProvider = "cloud" | ByokProvider;
 export type WebSettings = {
   activeProvider: WebProvider;
   activationCode: string;
+  publicTrial?: boolean;
   deepseek: { apiKey: string; model: string; thinkingMode: "enabled" | "disabled" };
   sjtu: { apiKey: string; model: string };
+  custom: ConnectionSettings["custom"];
+  autoGuide: boolean;
   translationTrigger: "selection" | "menu";
   annotationAuthor: string;
 };
@@ -44,13 +48,15 @@ export function defaultWebSettings(): WebSettings {
     activationCode: "",
     deepseek: { apiKey: "", model: "deepseek-v4-flash", thinkingMode: "disabled" },
     sjtu: { apiKey: "", model: "deepseek-chat" },
+    custom: { label: "自定义 API", apiKey: "", model: "", baseUrl: "" },
+    autoGuide: false,
     translationTrigger: "selection",
     annotationAuthor: "",
   };
 }
 
 function isWebProvider(value: unknown): value is WebProvider {
-  return value === "cloud" || value === "deepseek" || value === "sjtu";
+  return value === "cloud" || value === "deepseek" || value === "sjtu" || value === "custom";
 }
 
 function stringOr(value: unknown, fallback: string): string {
@@ -69,7 +75,16 @@ export function loadWebSettings(): WebSettings {
     const parsed = JSON.parse(raw) as Partial<WebSettings>;
     const deepseek: Partial<WebSettings["deepseek"]> = parsed.deepseek ?? {};
     const sjtu: Partial<WebSettings["sjtu"]> = parsed.sjtu ?? {};
+    const custom = parsed.custom;
     return {
+      autoGuide: parsed.autoGuide === true,
+      publicTrial: parsed.publicTrial === true || undefined,
+      custom: {
+        label: stringOr(custom?.label, defaults.custom.label),
+        apiKey: stringOr(custom?.apiKey, ""),
+        model: stringOr(custom?.model, ""),
+        baseUrl: stringOr(custom?.baseUrl, ""),
+      },
       activeProvider: isWebProvider(parsed.activeProvider) ? parsed.activeProvider : "cloud",
       activationCode:
         typeof parsed.activationCode === "string" ? parsed.activationCode : "",
@@ -97,8 +112,7 @@ export function saveWebSettings(settings: WebSettings): void {
   try {
     window.localStorage.setItem(WEB_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
   } catch {
-    // Private mode: settings survive only until the tab closes. The in-memory
-    // React state still has them, so the session keeps working.
+    throw new Error("浏览器禁止保存设置，请允许本站使用本地存储后重试。");
   }
 }
 
@@ -110,12 +124,15 @@ export function webByokTarget(web: WebSettings): ByokTarget | null {
   if (web.activeProvider === "sjtu") {
     return { provider: "sjtu", ...web.sjtu };
   }
+  if (web.activeProvider === "custom") {
+    return { provider: "custom", ...web.custom };
+  }
   return null;
 }
 
 // Expand the persisted subset into a full ConnectionSettings so the existing
 // settings modal (a controlled component over the whole object) works
-// unchanged. The codex / openai / custom sections are never shown on the web;
+// unchanged. The codex / openai sections are never shown on the web;
 // their values are inert placeholders.
 export function buildWebConnectionSettings(web: WebSettings): ConnectionSettings {
   return {
@@ -130,9 +147,9 @@ export function buildWebConnectionSettings(web: WebSettings): ConnectionSettings
       baseUrl: "https://api.openai.com/v1",
       reasoningEffort: "medium",
     },
-    custom: { label: "Custom API", apiKey: "", model: "", baseUrl: "" },
+    custom: { ...web.custom },
     notes: { enabled: false, vaultPath: "", subdir: "", includeTimestamp: false },
-    preferences: { translationTrigger: web.translationTrigger },
+    preferences: { translationTrigger: web.translationTrigger, autoGuide: web.autoGuide },
     annotations: { author: web.annotationAuthor },
   };
 }
@@ -147,12 +164,13 @@ export function buildWebAppConfig(
   const byok = webByokTarget(web);
   const hasCode = (byok ? byok.apiKey : web.activationCode).trim().length > 0;
   const model = byok ? byok.model : balance?.model || WEB_DEFAULT_MODEL;
-  const providerName = byok ? (byok.provider === "deepseek" ? "DeepSeek" : "SJTU API") : "知交订阅";
+  const labels = { cloud: "知交订阅", deepseek: "DeepSeek", sjtu: "SJTU API", custom: web.custom.label };
+  const providerName = labels[web.activeProvider];
   return {
     hasApiKey: hasCode,
     isReady: hasCode,
     provider: web.activeProvider,
-    providerOptions: ["cloud", "deepseek", "sjtu"],
+    providerOptions: ["cloud", "deepseek", "sjtu", "custom"],
     canSwitchProviders: false,
     model,
     modelOptions: [model],
@@ -170,8 +188,8 @@ export function buildWebAppConfig(
   };
 }
 
-export function webAuthHeaders(): Record<string, string> {
-  return { Authorization: `Bearer ${loadWebSettings().activationCode.trim()}` };
+export function webAuthHeaders(web = loadWebSettings()): Record<string, string> {
+  return { Authorization: `Bearer ${web.activationCode.trim()}` };
 }
 
 export async function webFetchCloudBalance(
@@ -245,6 +263,13 @@ function webSettingsFrom(settings: ConnectionSettings): WebSettings {
   return {
     activeProvider: isWebProvider(settings.activeProvider) ? settings.activeProvider : "cloud",
     activationCode: settings.cloud.activationCode.trim(),
+    autoGuide: settings.preferences.autoGuide === true,
+    custom: {
+      label: settings.custom.label.trim() || "自定义 API",
+      apiKey: settings.custom.apiKey.trim(),
+      model: settings.custom.model.trim(),
+      baseUrl: settings.custom.baseUrl.trim(),
+    },
     deepseek: {
       apiKey: settings.deepseek.apiKey.trim(),
       model: settings.deepseek.model,
@@ -260,6 +285,9 @@ export async function webSaveConnectionSettings(
   settings: ConnectionSettings,
 ): Promise<AppConfig> {
   const web = webSettingsFrom(settings);
+  if (web.activeProvider === "custom") validateCustomConnection({ provider: "custom", ...web.custom });
+  const previous = loadWebSettings();
+  if (previous.publicTrial && previous.activationCode === web.activationCode) web.publicTrial = true;
   saveWebSettings(web);
   const balance =
     web.activeProvider === "cloud" ? await webFetchCloudBalance(web.activationCode) : null;
@@ -276,7 +304,7 @@ export type PublicTrialCode = {
 // screen simply doesn't show the box.
 export async function webFetchPublicCode(): Promise<PublicTrialCode | null> {
   try {
-    const response = await fetch("/v1/public-code", { cache: "no-store" });
+    const response = await fetch("/v1/public-code", { cache: "no-store", signal: AbortSignal.timeout(8000) });
     if (!response.ok) {
       return null;
     }
@@ -291,6 +319,24 @@ export async function webFetchPublicCode(): Promise<PublicTrialCode | null> {
   } catch {
     return null;
   }
+}
+
+// Only the explicit demo action may claim a public code. Never replace
+// manually entered credentials, including settings saved during the fetch.
+export async function prepareDemoConnection() {
+  const web = loadWebSettings();
+  if (web.activeProvider !== "cloud" || (web.activationCode && !web.publicTrial)) {
+    return buildWebAppConfig(web, null);
+  }
+  const trial = await webFetchPublicCode();
+  const current = loadWebSettings();
+  if (current.activeProvider !== "cloud" || (current.activationCode && !current.publicTrial)) {
+    return buildWebAppConfig(current, null);
+  }
+  if (!trial) return null;
+  const next = { ...current, activationCode: trial.code, publicTrial: true };
+  saveWebSettings(next);
+  return buildWebAppConfig(next, null);
 }
 
 // "10月31日 15:20" in the reader's own time zone.

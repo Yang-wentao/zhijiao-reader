@@ -30,6 +30,7 @@ import type {
 type StreamHandlers = {
   onDelta: (chunk: string) => void;
   onDone: () => void;
+  signal?: AbortSignal;
 };
 
 export async function fetchAppConfig(): Promise<AppConfig> {
@@ -281,15 +282,15 @@ export async function streamAsk(
 // 论文导读卡. Web build only for now: 知交订阅 goes through the gateway's
 // /v1/guide/stream, a bring-your-own-key provider calls its API directly.
 
-export async function streamGuide(paperText: string, handlers: StreamHandlers) {
+export async function streamGuide(paperText: string, handlers: StreamHandlers, settings = loadWebSettings()) {
   if (!IS_WEB_BUILD) {
     throw new Error("桌面版暂不支持论文导读卡，请使用网页版。");
   }
-  const byok = webByokTarget(loadWebSettings());
+  const byok = webByokTarget(settings);
   if (byok) {
     return streamByokGuide(byok, paperText, handlers);
   }
-  return streamRequest("/v1/guide/stream", { paperText }, handlers, webAuthHeaders());
+  return streamRequest("/v1/guide/stream", { paperText }, handlers, webAuthHeaders(settings));
 }
 
 async function streamRequest(
@@ -320,7 +321,7 @@ async function streamRequest(
         ...extraHeaders,
       },
       body: JSON.stringify(payload),
-      signal: controller.signal,
+      signal: handlers.signal ? AbortSignal.any([controller.signal, handlers.signal]) : controller.signal,
     });
 
     await readSseStream(response, (event, data) => {

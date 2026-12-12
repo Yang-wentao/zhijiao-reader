@@ -5,9 +5,11 @@ import { HighlightContextMenu, PdfContextMenu } from "./components/PdfContextMen
 import { PdfPane } from "./components/PdfPane";
 import { SplitLayout } from "./components/SplitLayout";
 import { IS_WEB_BUILD } from "./lib/appMode";
+import { createReaderId } from "./lib/readerId";
+import { loadWebSettings, prepareDemoConnection } from "./lib/webApi";
 import { splitIntoReadableChunks as splitStreamChunks } from "./lib/streaming";
 import { buildGuideInput, extractPaper, hashText } from "./lib/paperText";
-import { forgetPaper, getPaperDoc, jumpToPaperPage } from "./lib/paperRegistry";
+import { forgetPaper, waitForPaperDoc, jumpToPaperPage } from "./lib/paperRegistry";
 import {
   appendNote,
   fetchAppConfig,
@@ -39,6 +41,26 @@ import type {
   PdfHighlight,
   PdfTab,
 } from "./types";
+
+// Only for the bundled sample, never a user file. Page numbers refer to
+// site/deepseek-v4-report.pdf. Keep this separate from generated-guide caches.
+const SAMPLE_GUIDE = `## 示例导读 · 预置内容
+
+当前没有可用的模型连接。点击下方页码可以试读原文，进入「设置」添加体验码或 API Key 后，可重新生成导读、翻译和追问。
+
+### 研究问题
+怎样让模型处理更长的上下文，同时控制注意力计算和缓存的成本？
+
+### 章节导航
+- [p.4] 研究背景与核心问题
+- [p.9] 混合注意力机制，比较 CSA 与 HCA
+- [p.10] 对照式（9）至（12），看压缩表示如何计算
+- [p.14] Muon 优化算法
+- [p.36] 基准测试与评估设置
+- [p.44] 研究局限和下一步方向
+
+### 读到这里可以问
+压缩表示节省了哪些计算？哪些信息可能会丢失？`;
 
 const DEFAULT_CONFIG: AppConfig = {
   hasApiKey: false,
@@ -91,6 +113,10 @@ export default function App() {
   const [cloudBalance, setCloudBalance] = useState<CloudBalance | null>(null);
   const [tabs, setTabs] = useState<PdfTab[]>([]);
   // 论文导读卡 per tab id (web build).
+  const guideRequests = useRef(new Map<string, AbortController>());
+  const demoRequest = useRef<AbortController | null>(null);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoError, setDemoError] = useState("");
   const [guides, setGuides] = useState<Record<string, PaperGuide>>({});
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [ratio, setRatio] = useState(0.68);
@@ -120,16 +146,33 @@ export default function App() {
   });
 
   useEffect(() => {
+    let cancelled = false;
     void fetchAppConfig()
       .then((nextConfig) => {
+        if (cancelled) return;
         setConfig(nextConfig);
-        if (nextConfig.setupRequired) {
+        if (IS_WEB_BUILD) {
+          // A one-shot flag set by the homepage button, never by an external URL.
+          try {
+            if (sessionStorage.getItem("zhijiao-start-demo") === "1") {
+              sessionStorage.removeItem("zhijiao-start-demo");
+              void startDemo();
+            }
+          } catch {
+            // Storage is unavailable; the reader still has its own demo button.
+          }
+        } else if (nextConfig.setupRequired) {
           void openSettingsModal(true);
         }
       })
       .catch((error: Error) => {
-        setConfigError(error.message);
+        if (!cancelled) setConfigError(error.message);
       });
+    return () => {
+      cancelled = true;
+      demoRequest.current?.abort();
+      guideRequests.current.forEach((request) => request.abort());
+    };
   }, []);
 
   // Ask the gateway which model it runs when 知交订阅 becomes active (and clear
@@ -240,23 +283,39 @@ export default function App() {
     setGuides((current) => (current[tabId] ? { ...current, [tabId]: update(current[tabId]) } : current));
   }
 
-  async function handleGenerateGuide(force = false) {
-    if (!activeTab) return;
-    const tabId = activeTab.id;
-    const existing = guides[tabId];
-    if (existing && (existing.status === "extracting" || existing.status === "streaming")) return;
-    const doc = getPaperDoc(tabId);
-    if (!doc) {
-      setToast("PDF 还在加载，请稍等几秒再试。");
-      return;
+  async function generateGuide(tab: PdfTab, force = false, preview = false) {
+    const tabId = tab.id;
+    if (guideRequests.current.has(tabId)) return;
+    const request = new AbortController();
+    guideRequests.current.set(tabId, request);
+    try {
+      await runGuide(tab, force, request.signal, preview);
+    } finally {
+      if (guideRequests.current.get(tabId) === request) guideRequests.current.delete(tabId);
     }
+  }
+
+  function closeGuide(tabId: string) {
+    guideRequests.current.get(tabId)?.abort();
+    guideRequests.current.delete(tabId);
+    setGuides((current) => {
+      if (!current[tabId]) return current;
+      const next = { ...current };
+      delete next[tabId];
+      return next;
+    });
+  }
+
+  async function runGuide(tab: PdfTab, force: boolean, signal: AbortSignal, preview: boolean) {
+    const tabId = tab.id;
+    const settings = loadWebSettings();
     setGuides((current) => ({
       ...current,
       [tabId]: {
         status: "extracting",
         text: "",
         error: null,
-        pageCount: doc.numPages,
+        pageCount: 0,
         truncated: false,
         timing: null,
         collapsed: false,
@@ -268,9 +327,24 @@ export default function App() {
 
     let input: ReturnType<typeof buildGuideInput>;
     try {
-      input = buildGuideInput(activeTab.fileName, await extractPaper(doc));
-    } catch {
-      fail("读取 PDF 文字失败，请重新打开文件后再试。");
+      const doc = await waitForPaperDoc(tabId, signal);
+      if (signal.aborted) return;
+      if (preview) {
+        updateGuide(tabId, (guide) => ({
+          ...guide,
+          pageCount: doc.numPages,
+          status: "done",
+          text: SAMPLE_GUIDE,
+        }));
+        return;
+      }
+      updateGuide(tabId, (guide) => ({ ...guide, pageCount: doc.numPages }));
+      input = buildGuideInput(tab.fileName, await extractPaper(doc, signal));
+      if (signal.aborted) return;
+    } catch (error) {
+      if (signal.aborted) return;
+      fail(error instanceof Error && error.message.includes("加载超时")
+        ? error.message : "读取 PDF 文字失败，请重新打开文件后再试。");
       return;
     }
     if (input.text.replace(/<<第 \d+ 页>>|\s/g, "").length < 500) {
@@ -300,14 +374,17 @@ export default function App() {
     let text = "";
     try {
       await streamGuide(input.text, {
+        signal,
         onDelta: (chunk) => {
+          if (signal.aborted) return;
           timer.markChunk();
           text += chunk;
           const snapshot = text;
           updateGuide(tabId, (guide) => ({ ...guide, text: snapshot }));
         },
         onDone: () => {},
-      });
+      }, settings);
+      if (signal.aborted) return;
       if (!text.trim()) {
         throw new Error("模型没有返回内容，请重试。");
       }
@@ -315,7 +392,7 @@ export default function App() {
       updateGuide(tabId, (guide) => ({ ...guide, status: "done", text, timing }));
       writeGuideCache(cacheKey, text);
     } catch (error) {
-      fail(error instanceof Error ? error.message : "生成导读卡失败，请重试。");
+      if (!signal.aborted) fail(error instanceof Error ? error.message : "生成导读卡失败，请重试。");
     }
   }
 
@@ -345,14 +422,44 @@ export default function App() {
     }
   }
 
-  function handleFileSelected(file: File, knownPath?: string) {
+  async function startDemo() {
+    if (demoRequest.current) return;
+    const request = new AbortController();
+    demoRequest.current = request;
+    setDemoLoading(true);
+    setDemoError("");
+    try {
+      const demoConfig = await prepareDemoConnection();
+      if (request.signal.aborted) return;
+      if (demoConfig) setConfig(demoConfig);
+      const response = await fetch("/deepseek-v4-report.pdf", {
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(120000)]),
+      });
+      if (!response.ok) throw new Error("示例论文下载失败，请稍后重试。");
+      const pdf = await response.blob();
+      if (request.signal.aborted) return;
+      const sample = new File([pdf], "DeepSeek V4 技术报告.pdf", { type: "application/pdf" });
+      handleFileSelected(sample, undefined, demoConfig?.isReady ? "live" : "preview");
+    } catch (error) {
+      if (!request.signal.aborted) {
+        setDemoError(error instanceof Error && error.message.includes("保存设置")
+          ? error.message : "未能打开示例论文，请检查网络后重试。");
+      }
+    } finally {
+      demoRequest.current = null;
+      setDemoLoading(false);
+    }
+  }
+
+  function handleFileSelected(file: File, knownPath?: string, demo?: "live" | "preview") {
+    if (!demo) demoRequest.current?.abort();
     // Resolve the real disk path via the Electron bridge so the backend can
     // write highlight annotations back into this PDF. null in a plain
     // browser — highlights then render in-app but can't be persisted. A PDF
     // handed over by the OS arrives as bytes, so its path comes alongside.
     const filePath = knownPath ?? window.desktopShell?.getPathForFile?.(file) ?? null;
     const nextTab: PdfTab = {
-      id: crypto.randomUUID(),
+      id: createReaderId(),
       fileName: file.name,
       fileUrl: URL.createObjectURL(file),
       filePath,
@@ -364,6 +471,13 @@ export default function App() {
     };
     setTabs((current) => [...current, nextTab]);
     setActiveTabId(nextTab.id);
+    if (IS_WEB_BUILD) {
+      if (!demo && !config.isReady) {
+        void openSettingsModal(true);
+      } else if (demo || loadWebSettings().autoGuide) {
+        void generateGuide(nextTab, false, demo === "preview");
+      }
+    }
 
     // Load highlight annotations already in the file (incl. ones made by WPS
     // / Adobe). Best-effort: failures leave the tab with no highlights.
@@ -469,6 +583,7 @@ export default function App() {
     if (!activeTabId) {
       return;
     }
+    if (IS_WEB_BUILD && !config.isReady) return openSettingsModal(true);
     const card = createSelectionCardForTab(activeTabId, text, pageNumber, "translate");
     await runTranslation(card, activeTabId);
   }
@@ -554,6 +669,7 @@ export default function App() {
       const nextConfig = await saveConnectionSettings(connectionSettings);
       setConfig(nextConfig);
       setIsSettingsOpen(false);
+      setDemoError("");
       setToast(`已切换到 ${nextConfig.connectionLabel}`);
     } catch (error) {
       setConnectionNotice(error instanceof Error ? error.message : "保存设置失败。");
@@ -639,6 +755,7 @@ export default function App() {
     if (!contextMenu) {
       return;
     }
+    if (IS_WEB_BUILD && !config.isReady) return void openSettingsModal(true);
     const card = createSelectionCardForTab(
       contextMenu.tabId,
       contextMenu.selection.text,
@@ -654,7 +771,7 @@ export default function App() {
     comment: string,
   ): PdfHighlight {
     return {
-      id: crypto.randomUUID(),
+      id: createReaderId(),
       color: colorHex,
       rects: selection.rects,
       text: selection.text,
@@ -847,7 +964,7 @@ export default function App() {
     if (!tab.filePath) {
       setToast(
         IS_WEB_BUILD
-          ? "网页版的划线仅本次会话有效，暂不支持写回 PDF 文件；需要保存请使用桌面版"
+          ? "划线仅在本次阅读中有效，尚未写入原文件。"
           : "无法获取 PDF 文件路径，无法保存高亮（请确认在桌面端打开）",
       );
       return;
@@ -920,7 +1037,7 @@ export default function App() {
     setPendingAppends((current) => [
       ...current,
       {
-        id: crypto.randomUUID(),
+        id: createReaderId(),
         tabId: contextMenu.tabId,
         cardId,
         pdfName: contextMenu.pdfName,
@@ -980,19 +1097,14 @@ export default function App() {
   }, [tabs, pendingAppends]);
 
   function handleTabClosed(tabId: string) {
+    closeGuide(tabId);
+    forgetPaper(tabId);
     setTabs((current) => {
       const closingIndex = current.findIndex((tab) => tab.id === tabId);
       if (closingIndex === -1) {
         return current;
       }
       URL.revokeObjectURL(current[closingIndex].fileUrl);
-      forgetPaper(tabId);
-      setGuides((guidesNow) => {
-        if (!guidesNow[tabId]) return guidesNow;
-        const next = { ...guidesNow };
-        delete next[tabId];
-        return next;
-      });
       const nextTabs = current.filter((tab) => tab.id !== tabId);
       if (activeTabId === tabId) {
         const fallbackTab = nextTabs[Math.max(0, closingIndex - 1)] ?? nextTabs[0] ?? null;
@@ -1041,6 +1153,9 @@ export default function App() {
             onCommentDelete={handleCommentDelete}
             onHighlightContextMenu={handleHighlightContextMenu}
             onFileSelected={handleFileSelected}
+            demoLoading={demoLoading}
+            demoError={demoError}
+            onStartDemo={startDemo}
             onSelectionCaptured={handleSelectionCaptured}
             onContextSelection={handleContextSelection}
             onTabSelected={setActiveTabId}
@@ -1068,19 +1183,15 @@ export default function App() {
             guide={activeGuide}
             // 论文导读卡 is web-only for now (desktop providers have no guide route yet).
             canGenerateGuide={IS_WEB_BUILD && activeTab != null}
-            onGenerateGuide={() => void handleGenerateGuide(activeGuide != null)}
+            onGenerateGuide={() => {
+              if (!config.isReady) void openSettingsModal(true);
+              else if (activeTab) void generateGuide(activeTab, activeGuide != null);
+            }}
             onGuideJump={handleGuideJump}
             onGuideToggle={() =>
               activeTab && updateGuide(activeTab.id, (guide) => ({ ...guide, collapsed: !guide.collapsed }))
             }
-            onGuideClose={() =>
-              activeTab &&
-              setGuides((current) => {
-                const next = { ...current };
-                delete next[activeTab.id];
-                return next;
-              })
-            }
+            onGuideClose={() => activeTab && closeGuide(activeTab.id)}
           />
         }
       />

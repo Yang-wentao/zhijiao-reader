@@ -10,12 +10,6 @@ import { registerPaperDoc, registerPaperJump } from "../lib/paperRegistry";
 import type { PdfDocLike } from "../lib/paperText";
 import type { HighlightRect, PdfContextSelection, PdfHighlight, PdfTabSummary } from "../types";
 
-// A paper to try the reader on when the visitor has none to hand. Served by
-// the gateway next to the app, fetched straight into memory and handed to the
-// normal open-a-file path — nothing is saved to the visitor's device.
-const SAMPLE_PDF_URL = "/deepseek-v4-report.pdf";
-const SAMPLE_PDF_NAME = "DeepSeek V4 技术报告.pdf";
-
 type PdfPaneProps = {
   tabs: PdfTabSummary[];
   activeTabId: string | null;
@@ -37,6 +31,9 @@ type PdfPaneProps = {
   // Right-click on an existing highlight → menu (取消高亮 / 写批注).
   onHighlightContextMenu: (highlightId: string, x: number, y: number) => void;
   onFileSelected: (file: File) => void;
+  onStartDemo?: () => void;
+  demoLoading?: boolean;
+  demoError?: string;
   onSelectionCaptured: (text: string, pageNumber: number | null) => void;
   onContextSelection: (selection: PdfContextSelection) => void;
   onTabSelected: (tabId: string) => void;
@@ -62,6 +59,9 @@ export function PdfPane({
   onCommentDelete,
   onHighlightContextMenu,
   onFileSelected,
+  onStartDemo,
+  demoLoading,
+  demoError,
   onSelectionCaptured,
   onContextSelection,
   onTabSelected,
@@ -69,7 +69,6 @@ export function PdfPane({
   onTabPageIndexChange,
   onTabScrollTopChange,
 }: PdfPaneProps) {
-  const [sampleState, setSampleState] = useState<"idle" | "loading" | "error">("idle");
   const [zoomLevel, setZoomLevel] = useState<number | SpecialZoomLevel>(SpecialZoomLevel.PageWidth);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const dragDepthRef = useRef(0);
@@ -93,24 +92,6 @@ export function PdfPane({
     );
     for (const file of files) {
       onFileSelected(file);
-    }
-  }
-
-  // Downloads into a Blob, wraps it in a File, and feeds it to the same
-  // handler a picked file goes through — so the sample opens exactly like a
-  // local PDF and never lands in the visitor's downloads folder.
-  async function openSamplePdf() {
-    setSampleState("loading");
-    try {
-      const response = await fetch(SAMPLE_PDF_URL);
-      if (!response.ok) {
-        throw new Error(String(response.status));
-      }
-      const blob = await response.blob();
-      onFileSelected(new File([blob], SAMPLE_PDF_NAME, { type: "application/pdf" }));
-      setSampleState("idle");
-    } catch {
-      setSampleState("error");
     }
   }
 
@@ -264,18 +245,11 @@ export function PdfPane({
               </label>
               {IS_WEB_BUILD ? (
                 <div className="pdf-dropzone-sample">
-                  <p>手边没有 PDF？</p>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    disabled={sampleState === "loading"}
-                    onClick={() => void openSamplePdf()}
-                  >
-                    {sampleState === "loading" ? "正在打开…" : "试读 DeepSeek V4 技术报告"}
+                  <button type="button" className="primary-button" disabled={demoLoading} onClick={onStartDemo}>
+                    {demoLoading ? "正在打开示例论文…" : "一键体验 · 试读示例并生成导读"}
                   </button>
-                  {sampleState === "error" ? (
-                    <p className="pdf-dropzone-sample-error">没能打开示例文件，请稍后重试。</p>
-                  ) : null}
+                  <p>打开 DeepSeek V4 技术报告。优先使用已有配置，未配置时领取公开体验码。</p>
+                  {demoError && <p role="alert" className="pdf-dropzone-sample-error">{demoError}</p>}
                 </div>
               ) : null}
               <p className="pdf-dropzone-hint">

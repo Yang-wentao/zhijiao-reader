@@ -1,18 +1,14 @@
-// 网页版「自带 key」: the browser calls DeepSeek / 交大 SJTU API directly
-// with the reader's own key. Both APIs answer cross-origin requests (checked
-// 2026-11-19: DeepSeek echoes the page origin, SJTU allows any), so the key
-// never passes through the 知交 gateway and requests skip the tunnel
-// entirely. The prompts are the desktop server's own (server/prompts.ts) —
-// imported, not copied, so this adds no fourth prompt copy to keep in sync.
+// BYOK requests go directly from this browser to the selected Chat Completions endpoint.
 import { buildAskMessages, buildGuideMessages, buildTranslationMessages } from "../../server/prompts";
 import type { ChatMessage } from "../../server/providers/types";
 import { disablesQwenThinking } from "./models";
 import type { ConnectionTestResult } from "../types";
 
-export type ByokProvider = "deepseek" | "sjtu";
+export type ByokProvider = "deepseek" | "sjtu" | "custom";
 
 export type ByokTarget = {
   provider: ByokProvider;
+  baseUrl?: string;
   apiKey: string;
   model: string;
   // DeepSeek only. Its v4 models think by default, which is slower and bills
@@ -23,10 +19,11 @@ export type ByokTarget = {
 type StreamHandlers = {
   onDelta: (chunk: string) => void;
   onDone: () => void;
+  signal?: AbortSignal;
 };
 
 // Fixed endpoints: these are the two origins whose CORS behavior was checked.
-export const BYOK_BASE_URLS: Record<ByokProvider, string> = {
+export const BYOK_BASE_URLS: Record<Exclude<ByokProvider, "custom">, string> = {
   deepseek: "https://api.deepseek.com",
   sjtu: "https://models.sjtu.edu.cn/api/v1",
 };
@@ -34,7 +31,35 @@ export const BYOK_BASE_URLS: Record<ByokProvider, string> = {
 const PROVIDER_LABELS: Record<ByokProvider, string> = {
   deepseek: "DeepSeek",
   sjtu: "交大 SJTU API",
+  custom: "自定义 API",
 };
+
+// Never forward a built-in provider's key to an editable URL. A custom
+// connection has its own credentials and must allow browser requests.
+export function chatEndpoint(target: ByokTarget): string {
+  if (target.provider !== "custom") return BYOK_BASE_URLS[target.provider] + "/chat/completions";
+  if (!target.model.trim()) throw new Error("请填写自定义模型名称。");
+  let url: URL;
+  try {
+    url = new URL(target.baseUrl?.trim() ?? "");
+  } catch {
+    throw new Error("请填写完整的 Base URL，例如 https://example.org/v1。");
+  }
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
+    throw new Error("自定义 API 请使用 HTTPS 地址，本机服务可使用 HTTP。");
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error("Base URL 不能包含账号、密码、查询参数或片段。");
+  }
+  const base = url.href.replace(/\/+$/, "");
+  return base.endsWith("/chat/completions") ? base : base + "/chat/completions";
+}
+
+export function validateCustomConnection(target: ByokTarget) {
+  if (!target.apiKey.trim()) throw new Error("请填写自定义 API 的密钥。");
+  chatEndpoint(target);
+}
 
 // Same idle window as the gateway path in api.ts: no chunk for 45s = give up.
 const IDLE_TIMEOUT_MS = 45_000;
@@ -55,7 +80,7 @@ export function buildChatBody(
     })),
   };
   // Reasoning models reject a temperature (mirrors the desktop providers).
-  if (!thinking && target.model !== "deepseek-reasoner") {
+  if (target.provider !== "custom" && !thinking && target.model !== "deepseek-reasoner") {
     body.temperature = temperature;
   }
   if (target.provider === "deepseek") {
@@ -86,6 +111,7 @@ async function describeHttpError(target: ByokTarget, response: Response): Promis
 }
 
 function networkErrorMessage(target: ByokTarget): string {
+  if (target.provider === "custom") return "无法连接自定义 API，请检查地址和服务商的浏览器跨域设置（CORS）。";
   return target.provider === "sjtu"
     ? "无法连接交大 SJTU API，请确认当前网络能访问 models.sjtu.edu.cn。"
     : "无法连接 DeepSeek，请检查网络后重试。";
@@ -97,6 +123,7 @@ export async function streamChatCompletion(
   temperature: number,
   handlers: StreamHandlers,
 ): Promise<void> {
+  const endpoint = chatEndpoint(target);
   const controller = new AbortController();
   let timeoutId: number | null = null;
   let timedOut = false;
@@ -114,14 +141,15 @@ export async function streamChatCompletion(
     resetTimeout();
     let response: Response;
     try {
-      response = await fetch(`${BYOK_BASE_URLS[target.provider]}/chat/completions`, {
+      response = await fetch(endpoint, {
+        redirect: "error",
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${target.apiKey.trim()}`,
         },
         body: JSON.stringify(buildChatBody(target, messages, temperature, true)),
-        signal: controller.signal,
+        signal: handlers.signal ? AbortSignal.any([controller.signal, handlers.signal]) : controller.signal,
       });
     } catch (error) {
       if (timedOut) {
@@ -231,9 +259,17 @@ export async function testByokConnection(target: ByokTarget): Promise<Connection
   if (!target.apiKey.trim()) {
     return { ok: false, message: `请填写 ${label} 的 API key。` };
   }
+  let endpoint: string;
+  try {
+    endpoint = chatEndpoint(target);
+  } catch (error) {
+    return { ok: false, message: (error as Error).message };
+  }
   let response: Response;
   try {
-    response = await fetch(`${BYOK_BASE_URLS[target.provider]}/chat/completions`, {
+    response = await fetch(endpoint, {
+      redirect: "error",
+      signal: AbortSignal.timeout(20000),
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -249,6 +285,12 @@ export async function testByokConnection(target: ByokTarget): Promise<Connection
   }
   if (!response.ok) {
     return { ok: false, message: await describeHttpError(target, response) };
+  }
+  if (target.provider === "custom") {
+    const result = await response.json().catch(() => null);
+    if (!Array.isArray(result?.choices) || !result.choices.length) {
+      return { ok: false, message: "响应格式不匹配，请确认服务支持 OpenAI Chat Completions。" };
+    }
   }
   return { ok: true, message: `连接成功：${label} · ${target.model}` };
 }

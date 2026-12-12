@@ -884,34 +884,6 @@ textarea {
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* Where to get a code: QR strip on top, one line of instruction under it. */
-.settings-code-source {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: rgba(31, 53, 94, 0.05);
-  border: 1px solid rgba(31, 53, 94, 0.1);
-}
-
-.settings-code-source img {
-  width: 100%;
-  max-width: 320px;
-  align-self: center;
-  border-radius: 8px;
-  background: #fff;
-}
-
-.settings-code-source p {
-  margin: 0;
-  font-size: 0.85rem;
-  line-height: 1.55;
-  color: #3c485e;
-}
-
-/* 网页版「今日公开试用码」— sits above the 小红书 box and is the one thing
-   a first-time visitor needs, so it gets the stronger border. */
 .settings-public-code {
   display: flex;
   flex-direction: column;
@@ -1127,7 +1099,7 @@ textarea {
   color: #7b8699;
 }
 
-.pdf-dropzone-sample-error {
+.pdf-dropzone-sample .pdf-dropzone-sample-error {
   color: #b4453b;
 }
 

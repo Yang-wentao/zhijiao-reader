@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { IS_WEB_BUILD } from "../lib/appMode";
 import { DEEPSEEK_MODEL_OPTIONS, SJTU_MODEL_OPTIONS } from "../lib/models";
 import { formatExpiry, webFetchPublicCode, type PublicTrialCode } from "../lib/webApi";
-import xhsQr from "../assets/xhs-qr.jpg";
 import type { ConnectionSettings } from "../types";
 
 type ConnectionSettingsModalProps = {
@@ -39,18 +38,17 @@ const PROVIDER_GROUPS = [
   },
 ] as const;
 
-// 网页版 offers the subscription plus the two bring-your-own-key providers
-// whose APIs a browser can call directly (see lib/byok.ts).
 const WEB_PROVIDER_GROUPS = [
   {
-    label: "订阅版",
+    label: "体验码",
     options: [{ value: "cloud", label: "知交订阅（推荐 · 无需申请 API）" }],
   },
   {
-    label: "自带 API key（免费）",
+    label: "自带 API Key",
     options: [
       { value: "deepseek", label: "DeepSeek" },
       { value: "sjtu", label: "SJTU API（交大）" },
+      { value: "custom", label: "自定义 API（OpenAI 兼容）" },
     ],
   },
 ] as const;
@@ -98,9 +96,10 @@ export function ConnectionSettingsModal({
   // again on every opening so an expired or used-up batch disappears.
   const [publicCode, setPublicCode] = useState<PublicTrialCode | null>(null);
   useEffect(() => {
-    if (!IS_WEB_BUILD || !isOpen) {
+    if (!IS_WEB_BUILD || !isOpen || activeProvider !== "cloud") {
       return;
     }
+    setPublicCode(null);
     let cancelled = false;
     void webFetchPublicCode().then((result) => {
       if (!cancelled) {
@@ -110,7 +109,7 @@ export function ConnectionSettingsModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen]);
+  }, [isOpen, activeProvider]);
 
   const currentSection = useMemo(() => {
     if (!settings) {
@@ -167,29 +166,8 @@ export function ConnectionSettingsModal({
                     </p>
                   </div>
                 ) : null}
-                {/* Where to actually get a code — the question the old copy
-                    never answered. */}
-                <div className="settings-code-source">
-                  <img src={xhsQr} alt="作者的小红书二维码" />
-                  <p>
-                    {publicCode ? (
-                      <>想长期使用？扫码进我的小红书主页，私信领取长期订阅码。</>
-                    ) : (
-                      <>
-                        还没有订阅码？扫码进我的小红书主页，<strong>置顶动态里有可用的订阅码</strong>。
-                      </>
-                    )}
-                  </p>
-                </div>
                 <p className="settings-section-hint">
-                  内置 DeepSeek v4-flash 与额度，无需自备 API key。点「测试连接」可查本月余额。
-                </p>
-                <p className="settings-section-hint">
-                  需要划线写回 PDF、Obsidian 笔记或自带 API key？
-                  <a href="/#download" target="_blank" rel="noreferrer">
-                    下载桌面版
-                  </a>
-                  。
+                  填入体验码后可使用 DeepSeek，点「测试连接」查看剩余额度。也可在上方选择交大 SJTU API、DeepSeek 或自定义 API。
                 </p>
               </>
             ) : (
@@ -317,12 +295,12 @@ export function ConnectionSettingsModal({
             />
           </label>
         ) : null}
-        {IS_WEB_BUILD ? null : (
-          // The web build calls fixed, CORS-checked endpoints (lib/byok.ts).
+        {IS_WEB_BUILD && activeProvider !== "custom" ? null : (
           <label className={`settings-field ${activeProvider === "custom" ? "" : "settings-field-wide"}`.trim()}>
             <span>Base URL</span>
             <input
               aria-label="Base URL"
+              placeholder="https://example.org/v1"
               value={target.baseUrl}
               onChange={(event) => {
                 const nextValue = event.target.value;
@@ -513,8 +491,9 @@ export function ConnectionSettingsModal({
           <div className="settings-field settings-field-wide">
             <p className="settings-section-hint">
               key 只保存在这个浏览器里。翻译请求由浏览器直接发给
-              {activeProvider === "sjtu" ? "交大 SJTU API" : " DeepSeek"}
+              {activeProvider === "custom" ? "你配置的服务" : activeProvider === "sjtu" ? "交大 SJTU API" : " DeepSeek"}
               ，不经过知交的服务器，用的是你自己账户的额度。
+              {activeProvider === "custom" && "服务需支持 Chat Completions 流式回答和浏览器跨域访问（CORS）。"}
             </p>
           </div>
         ) : null}
@@ -600,6 +579,27 @@ export function ConnectionSettingsModal({
             </select>
           </label>
         </div>
+
+        {IS_WEB_BUILD && (
+          <div className="settings-grid settings-notes-grid">
+            <div className="settings-section-header">
+              <label className="settings-toggle">
+                <input
+                  type="checkbox"
+                  checked={settings.preferences.autoGuide === true}
+                  onChange={(event) => onChange({
+                    ...settings,
+                    preferences: { ...settings.preferences, autoGuide: event.target.checked },
+                  })}
+                />
+                打开 PDF 后自动生成导读卡
+              </label>
+              <p className="settings-section-hint">
+                开启后，新打开的论文加载完成时会将文件名和提取的文字发送给当前模型，并消耗额度。已有导读时优先读取缓存。
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Annotation author is desktop-only: on the web, highlights live for
             one session and are never written into the PDF, so a name to stamp
@@ -721,8 +721,8 @@ export function ConnectionSettingsModal({
         <p className="settings-key-hint">
           {IS_WEB_BUILD
             ? activeProvider === "cloud"
-              ? "订阅码只存在这个浏览器里。翻译时只发送你选中的文字；生成论文导读卡时会发送论文的文字内容。PDF 文件本身不会上传。"
-              : "API key 只存在这个浏览器里。翻译时只把你选中的文字直接发给模型服务商；生成论文导读卡时会发送论文的文字内容。PDF 文件本身不会上传。"
+              ? "订阅码只存在这个浏览器里。经网关向模型发送选段、追问及相关对话，生成导读时还会发送文件名和提取的论文文字。PDF 文件本身留在本机。"
+              : "模型服务商会收到选段、追问及相关对话，生成导读时还会收到文件名和提取的论文文字。PDF 文件本身留在本机。"
             : activeProvider === "cloud"
               ? "订阅码仅保存在本机的用户配置目录。使用知交订阅时，选中的段落会发送到知交订阅服务器以调用模型；PDF 文件本身始终留在本地。"
               : "API key 与 Obsidian vault 路径仅保存在本机的用户配置目录，不会随项目同步、不会上传到任何服务器。"}

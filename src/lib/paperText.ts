@@ -34,9 +34,10 @@ export type PdfDocLike = {
   getPageIndex(ref: unknown): Promise<number>;
 };
 
-export async function extractPaper(doc: PdfDocLike): Promise<PaperExtract> {
+export async function extractPaper(doc: PdfDocLike, signal?: AbortSignal): Promise<PaperExtract> {
   const pages: string[] = [];
   for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
+    signal?.throwIfAborted();
     const page = await doc.getPage(pageNumber);
     const content = await page.getTextContent();
     pages.push(joinTextItems(content.items));

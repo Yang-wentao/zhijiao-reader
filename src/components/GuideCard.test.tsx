@@ -40,7 +40,7 @@ describe("GuideCard", () => {
 
   it("shows progress while streaming and a retry on error", () => {
     renderCard({ ...doneGuide, status: "streaming", text: "" });
-    expect(screen.getByText(/正在通读全文/)).toBeInTheDocument();
+    expect(screen.getByText(/正在梳理研究问题/)).toBeInTheDocument();
   });
 
   it("offers a retry when generation failed", () => {

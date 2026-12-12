@@ -62,22 +62,23 @@ describe("ConnectionSettingsModal (web) public trial code", () => {
     expect(await screen.findByRole("button", { name: "已填入" })).toBeDisabled();
   });
 
-  it("keeps the old copy when no code is on offer", async () => {
+  it("offers other providers without a QR code when no trial is available", async () => {
     offerCode(null);
     renderModal("");
-    expect(await screen.findByText(/置顶动态里有可用的订阅码/)).toBeInTheDocument();
+    expect(await screen.findByText(/填入体验码后/)).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
     expect(screen.queryByText("今日公开试用码")).not.toBeInTheDocument();
   });
 });
 
 describe("ConnectionSettingsModal (web) providers", () => {
-  it("offers 知交订阅, DeepSeek and SJTU API, and nothing desktop-only", async () => {
+  it("offers activation codes and browser API providers", async () => {
     offerCode(null);
     renderModal("");
     const select = screen.getByRole("combobox", { name: "Connection provider" });
     const values = Array.from((select as HTMLSelectElement).options).map((option) => option.value);
-    expect(values).toEqual(["cloud", "deepseek", "sjtu"]);
-    await screen.findByText(/置顶动态里有可用的订阅码/);
+    expect(values).toEqual(["cloud", "deepseek", "sjtu", "custom"]);
+    await screen.findByText(/填入体验码后/);
   });
 
   it("shows a key field and no Base URL for a BYOK provider", () => {

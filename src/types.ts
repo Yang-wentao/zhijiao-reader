@@ -214,6 +214,7 @@ export type ConnectionSettings = {
     includeTimestamp: boolean;
   };
   preferences: {
+    autoGuide?: boolean;
     translationTrigger: "selection" | "menu";
   };
   annotations: {

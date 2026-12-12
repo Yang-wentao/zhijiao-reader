@@ -1,3 +1,4 @@
+import { createReaderId } from "../lib/readerId";
 import type { CardMessage, CardMode, MessageTiming, PassageCard } from "../types";
 
 type CardsAction =
@@ -80,7 +81,7 @@ export function cardsReducer(state: PassageCard[], action: CardsAction): Passage
 
 export function createCard(selectionText: string, pageNumber: number | null, mode: CardMode): PassageCard {
   return {
-    id: crypto.randomUUID(),
+    id: createReaderId(),
     selectionText,
     pageNumber,
     mode,
@@ -118,7 +119,7 @@ function createMessage(
   timing?: MessageTiming,
 ): CardMessage {
   return {
-    id: crypto.randomUUID(),
+    id: createReaderId(),
     role,
     content,
     ...(timing ? { timing } : {}),
