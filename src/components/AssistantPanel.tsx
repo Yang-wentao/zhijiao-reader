@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
-import type { CloudBalance, PaperGuide, PassageCard as PassageCardType, ProviderName } from "../types";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { AssistantPage, CloudBalance, PaperGuide, PassageCard as PassageCardType, ProviderName } from "../types";
 import { GuideCard } from "./GuideCard";
 import { PassageCard } from "./PassageCard";
 import { displayModelName } from "../lib/models";
 
 type AssistantPanelProps = {
+  page: AssistantPage;
+  onPageChange: (page: AssistantPage) => void;
+  scrollPositions?: Record<AssistantPage, number>;
   cards: PassageCardType[];
   provider: ProviderName;
   connectionLabel: string;
@@ -42,6 +45,9 @@ const LINE_LEVEL_STORAGE_KEY = "zhijiao-right-line-level";
 const SCROLL_TOP_THRESHOLD = 200;
 
 export function AssistantPanel({
+  page,
+  onPageChange,
+  scrollPositions,
   cards,
   provider,
   connectionLabel,
@@ -63,9 +69,16 @@ export function AssistantPanel({
   onGuideToggle = () => {},
   onGuideClose = () => {},
 }: AssistantPanelProps) {
-  const hasStack = cards.length > 0 || guide != null;
-  const cardStackRef = useRef<HTMLDivElement | null>(null);
-  const previousCardCountRef = useRef(cards.length);
+  const panelId = useId();
+  const activePage = canGenerateGuide ? page : "reading";
+  const guideRef = useRef<HTMLDivElement>(null);
+  const readingRef = useRef<HTMLDivElement>(null);
+  const visibleStack = activePage === "guide" ? guideRef : readingRef;
+  const localScroll = useRef({ guide: 0, reading: 0 });
+  const positions = scrollPositions ?? localScroll.current;
+  const guideStarting = guide?.status === "extracting";
+  const guideBusy = guideStarting || guide?.status === "streaming";
+  const activeContent = activePage === "reading" ? cards.length : guideStarting;
   const [isScrolledDown, setIsScrolledDown] = useState(false);
   const [fontLevel, setFontLevel] = useState<number>(() =>
     readStoredLevel(FONT_LEVEL_STORAGE_KEY, FONT_SIZE_LEVELS.length, DEFAULT_FONT_LEVEL),
@@ -85,28 +98,21 @@ export function AssistantPanel({
     safeLocalStorage()?.setItem(LINE_LEVEL_STORAGE_KEY, String(lineLevel));
   }, [lineLevel]);
 
-  // Auto-scroll the card stack to the top when a new card is created. New cards
-  // are prepended (`[card, ...rest]` in cards.ts), so the freshly added card
-  // sits at scrollTop = 0 — without auto-scroll the user wouldn't know it's
-  // there if they were reading further down. We compare lengths via a ref so we
-  // only fire on add, never on dismiss / toggle / streaming-content updates.
-  useEffect(() => {
-    if (cards.length > previousCardCountRef.current) {
-      safeScrollToTop(cardStackRef.current);
-    }
-    previousCardCountRef.current = cards.length;
-  }, [cards.length]);
-
-  // Track scroll position so the floating "back to top" button only appears
-  // when there's something useful to scroll back to.
-  useEffect(() => {
-    const el = cardStackRef.current;
-    if (!el) return;
-    const handler = () => setIsScrolledDown(el.scrollTop > SCROLL_TOP_THRESHOLD);
-    handler();
-    el.addEventListener("scroll", handler, { passive: true });
-    return () => el.removeEventListener("scroll", handler);
-  }, [cards.length, hasStack]);
+  // Both pages stay mounted so toggling the guide never loses a question
+  // being typed. Restore before paint, including when switching PDFs.
+  useLayoutEffect(() => {
+    const stack = visibleStack.current;
+    if (!stack) return;
+    stack.scrollTop = positions[activePage];
+    setIsScrolledDown(stack.scrollTop > SCROLL_TOP_THRESHOLD);
+    const rememberScroll = () => {
+      if (stack.hidden) return;
+      positions[activePage] = stack.scrollTop;
+      setIsScrolledDown(stack.scrollTop > SCROLL_TOP_THRESHOLD);
+    };
+    stack.addEventListener("scroll", rememberScroll, { passive: true });
+    return () => stack.removeEventListener("scroll", rememberScroll);
+  }, [positions, activePage, visibleStack, activeContent]);
 
   // Close the typography popover when the user clicks anywhere outside of it.
   useEffect(() => {
@@ -127,8 +133,19 @@ export function AssistantPanel({
     };
   }, [isTypoOpen]);
 
-  function scrollToTop() {
-    safeScrollToTop(cardStackRef.current);
+  function changeTabWithKeyboard(event: React.KeyboardEvent<HTMLButtonElement>) {
+    const otherPage = activePage === "guide" ? "reading" : "guide";
+    let next: AssistantPage;
+    switch (event.key) {
+      case "ArrowLeft":
+      case "ArrowRight": next = otherPage; break;
+      case "Home": next = "guide"; break;
+      case "End": next = "reading"; break;
+      default: return;
+    }
+    event.preventDefault();
+    onPageChange(next);
+    document.getElementById(panelId + "-" + next)?.focus();
   }
 
   const fontPx = FONT_SIZE_LEVELS[Math.min(Math.max(fontLevel, 0), FONT_SIZE_LEVELS.length - 1)];
@@ -150,23 +167,6 @@ export function AssistantPanel({
             <h1>知交文献阅读</h1>
           </div>
           <div className="assistant-header-actions">
-            {canGenerateGuide ? (
-              <button
-                type="button"
-                className={`guide-trigger ${guide ? "" : "is-fresh"}`.trim()}
-                onClick={() => {
-                  if (guide) {
-                    if (guide.collapsed) onGuideToggle();
-                    safeScrollToTop(cardStackRef.current);
-                  } else {
-                    onGenerateGuide();
-                  }
-                }}
-                title={guide ? "查看这篇论文的导读卡" : "请 AI 通读全文，生成研究问题、方法、结论和章节导航"}
-              >
-                {guide ? "论文导读" : "生成论文导读卡"}
-              </button>
-            ) : null}
             <div className="typography-control" ref={typoRef}>
               <button
                 type="button"
@@ -221,27 +221,39 @@ export function AssistantPanel({
           </div>
         </div>
       </header>
-      {cards.length > 20 ? (
-        <div className="inline-warning">
-          已经打开 20 张以上卡片，建议关闭旧的以保持流畅。
+      {canGenerateGuide && (
+        <div className="assistant-tabs" role="tablist" aria-label="论文阅读">
+          {(["guide", "reading"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              id={panelId + "-" + tab}
+              role="tab"
+              aria-controls={panelId + "-" + tab + "-panel"}
+              aria-selected={activePage === tab}
+              tabIndex={activePage === tab ? 0 : -1}
+              onKeyDown={changeTabWithKeyboard}
+              onClick={() => onPageChange(tab)}
+            >
+              {tab === "guide" ? "论文导读" : "翻译与追问"}
+              {tab === "guide" && guideBusy && <span className="guide-busy" aria-hidden="true" title="正在生成导读" />}
+              {tab === "reading" && cards.length > 0 && (
+                <span className="translation-count" aria-hidden="true">{cards.length}</span>
+              )}
+            </button>
+          ))}
         </div>
-      ) : null}
-      {!hasStack ? (
-        <div className="empty-state empty-state-panel">
-          <h2>在左侧 PDF 中选取一段文字</h2>
-          {translationTrigger === "menu" ? (
-            <p>选中后右键，选择「翻译」即可生成译文卡片，也可以继续追问该段落。</p>
-          ) : (
-            <p>选中后这里会自动生成译文卡片，也可以继续追问该段落。</p>
-          )}
-          <ul className="empty-state-tips">
-            <li>支持公式和 markdown 渲染</li>
-            <li>右上角 <strong>设置</strong> 可切换模型与服务方</li>
-            <li>同一段可以多次追问，卡片会保留对话上下文</li>
-          </ul>
-        </div>
-      ) : (
-        <div ref={cardStackRef} className="card-stack">
+      )}
+      {canGenerateGuide && (
+        <div
+          ref={guideRef}
+          className="card-stack"
+          id={panelId + "-guide-panel"}
+          role="tabpanel"
+          aria-labelledby={panelId + "-guide"}
+          hidden={activePage !== "guide"}
+          tabIndex={0}
+        >
           {guide ? (
             <GuideCard
               guide={guide}
@@ -251,32 +263,65 @@ export function AssistantPanel({
               onClose={onGuideClose}
               onNotice={onNotice}
             />
-          ) : null}
-          {cards.map((card) => (
-            <PassageCard
-              key={card.id}
-              card={card}
-              questionActionLabel={questionActionLabel}
-              onAsk={onAsk}
-              onDismiss={onDismiss}
-              onToggle={onToggle}
-              onRetry={onRetry}
-              onNotice={onNotice}
-            />
-          ))}
+          ) : (
+            <div className="assistant-placeholder">
+              <h2>先看看论文讲了什么</h2>
+              <p>梳理研究问题、方法与结论，点击章节页码回到原文。</p>
+              <button type="button" className="primary-button guide-trigger" onClick={onGenerateGuide}>
+                生成论文导读卡
+              </button>
+              <p className="guide-disclosure">
+                生成导读会将文件名和提取的论文文字发送给当前模型。也可以直接在左侧选段翻译。
+              </p>
+            </div>
+          )}
         </div>
       )}
-      {isScrolledDown && hasStack ? (
+      <div
+        ref={readingRef}
+        className="card-stack"
+        id={panelId + "-reading-panel"}
+        role={canGenerateGuide ? "tabpanel" : undefined}
+        aria-labelledby={canGenerateGuide ? panelId + "-reading" : undefined}
+        hidden={activePage !== "reading"}
+        tabIndex={0}
+      >
+        {cards.length > 20 && (
+          <div className="inline-warning">已经打开 20 张以上卡片，建议关闭旧的以保持流畅。</div>
+        )}
+        {cards.length === 0 && (
+          <div className="assistant-placeholder">
+            <h2>在左侧选取一段文字</h2>
+            <p>
+              {translationTrigger === "menu" ? "选中后右键选择「翻译」。" : "选中后自动翻译。"}
+              对照原文核对公式，查看术语解析，还可以总结这段或继续追问。
+            </p>
+          </div>
+        )}
+        {cards.map((card) => (
+          <PassageCard
+            key={card.id}
+            card={card}
+            questionActionLabel={questionActionLabel}
+            onAsk={onAsk}
+            onDismiss={onDismiss}
+            onToggle={onToggle}
+            onRetry={onRetry}
+            onNotice={onNotice}
+          />
+        ))}
+      </div>
+      {isScrolledDown && (
         <button
           type="button"
           className="scroll-to-top-fab"
-          onClick={scrollToTop}
+          onClick={() => safeScrollToTop(visibleStack.current)}
           aria-label="回到顶部"
           title="回到顶部"
         >
           ↑
         </button>
-      ) : null}
+      )}
     </div>
   );
 }

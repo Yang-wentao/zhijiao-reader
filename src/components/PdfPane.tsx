@@ -5,10 +5,11 @@ import "@react-pdf-viewer/core/lib/styles/index.css";
 import "@react-pdf-viewer/search/lib/styles/index.css";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.js?url";
 import { IS_WEB_BUILD } from "../lib/appMode";
+import { readSelectionScripts, selectionForModel } from "../lib/selectionScripts";
 import { installSelectionStabilizer } from "../lib/selectionStabilizer";
 import { registerPaperDoc, registerPaperJump } from "../lib/paperRegistry";
 import type { PdfDocLike } from "../lib/paperText";
-import type { HighlightRect, PdfContextSelection, PdfHighlight, PdfTabSummary } from "../types";
+import type { SelectionScript, HighlightRect, PdfContextSelection, PdfHighlight, PdfTabSummary } from "../types";
 
 type PdfPaneProps = {
   tabs: PdfTabSummary[];
@@ -34,7 +35,7 @@ type PdfPaneProps = {
   onStartDemo?: () => void;
   demoLoading?: boolean;
   demoError?: string;
-  onSelectionCaptured: (text: string, pageNumber: number | null) => void;
+  onSelectionCaptured: (text: string, pageNumber: number | null, scripts?: SelectionScript[]) => void;
   onContextSelection: (selection: PdfContextSelection) => void;
   onTabSelected: (tabId: string) => void;
   onTabClosed: (tabId: string) => void;
@@ -308,7 +309,7 @@ type PdfTabViewerProps = {
   onHighlightContextMenu: (highlightId: string, x: number, y: number) => void;
   onPageIndexChange?: (tabId: string, pageIndex: number) => void;
   onScrollTopChange?: (tabId: string, scrollTop: number) => void;
-  onSelectionCaptured: (text: string, pageNumber: number | null) => void;
+  onSelectionCaptured: (text: string, pageNumber: number | null, scripts?: SelectionScript[]) => void;
   onContextSelection: (selection: PdfContextSelection) => void;
 };
 
@@ -500,9 +501,12 @@ function PdfTabViewer({
           return;
         }
         const text = selection.toString().trim();
-        if (!text || text === lastTranslatedTextRef.current) return;
-        lastTranslatedTextRef.current = text;
-        onSelectionCaptured(text, findPageNumber(range.startContainer));
+        if (!text) return;
+        const scripts = readSelectionScripts(range, text);
+        const key = selectionForModel(text, scripts);
+        if (key === lastTranslatedTextRef.current) return;
+        lastTranslatedTextRef.current = key;
+        onSelectionCaptured(text, findPageNumber(range.startContainer), scripts);
       }, 0);
     };
 
@@ -527,6 +531,7 @@ function PdfTabViewer({
       event.preventDefault();
       onContextSelection({
         text,
+        scripts: readSelectionScripts(range, text),
         startPage: findPageNumber(range.startContainer),
         endPage: findPageNumber(range.endContainer),
         x: event.clientX,

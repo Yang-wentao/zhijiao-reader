@@ -17,9 +17,7 @@ type GuideCardProps = {
   onNotice: (message: string) => void;
 };
 
-// 论文导读卡: pinned above the passage cards in the right pane. Page
-// citations like [p.5] in the model's answer become buttons that scroll the
-// PDF on the left to that page.
+// Page citations in the guide are buttons that navigate the PDF on the left.
 export function GuideCard({ guide, onJumpToPage, onRegenerate, onToggle, onClose, onNotice }: GuideCardProps) {
   const isBusy = guide.status === "extracting" || guide.status === "streaming";
   const markdown = useMemo(

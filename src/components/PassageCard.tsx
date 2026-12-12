@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -17,9 +17,37 @@ type PassageCardProps = {
 };
 
 const QUICK_PROMPTS = [
-  "这段的核心结论是什么？",
-  "用更直白的中文重写。",
+  { label: "总结这段", question: "请简要总结这段的核心观点和结论。" },
+  { label: "解释术语", question: "这段中的关键术语和符号分别是什么意思？请结合原文解释。" },
+  { label: "通俗解读", question: "用更直白的中文重写。" },
 ];
+
+function renderSelection({ selectionText, scripts }: PassageCard) {
+  if (!scripts?.length) return selectionText;
+  const parts: ReactNode[] = [];
+  let offset = 0;
+  for (let i = 0; i < scripts.length; i++) {
+    const { start, end, kind: Tag } = scripts[i];
+    parts.push(selectionText.slice(offset, start).trimEnd());
+    const next = scripts[i + 1];
+    if (next && next.kind !== Tag && !selectionText.slice(end, next.start).trim()) {
+      const Other = next.kind;
+      parts.push(
+        <span key={start} className="selection-script-pair">
+          <Tag>{selectionText.slice(start, end)}</Tag>
+          <Other>{selectionText.slice(next.start, next.end)}</Other>
+        </span>,
+      );
+      i++;
+      offset = next.end;
+    } else {
+      parts.push(<Tag key={start}>{selectionText.slice(start, end)}</Tag>);
+      offset = end;
+    }
+  }
+  parts.push(selectionText.slice(offset));
+  return parts;
+}
 
 export function PassageCard({
   card,
@@ -148,7 +176,7 @@ export function PassageCard({
             ×
           </button>
         </div>
-        <p className="card-selection card-selection-preview">{card.selectionText}</p>
+        <p className="card-selection card-selection-preview">{renderSelection(card)}</p>
       </header>
       {!card.collapsed ? (
         <>
@@ -177,9 +205,16 @@ export function PassageCard({
             {card.error ? <p className="error-text">{card.error}</p> : null}
           </div>
           <div className="quick-prompt-list">
-            {QUICK_PROMPTS.map((prompt) => (
-              <button key={prompt} type="button" className="chip-button" onClick={() => onAsk(card.id, prompt)}>
-                {prompt}
+            {QUICK_PROMPTS.map(({ label, question }) => (
+              <button
+                key={label}
+                type="button"
+                className="chip-button"
+                title={question}
+                disabled={isBusy}
+                onClick={() => onAsk(card.id, question)}
+              >
+                {label}
               </button>
             ))}
           </div>

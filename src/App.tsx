@@ -5,6 +5,7 @@ import { HighlightContextMenu, PdfContextMenu } from "./components/PdfContextMen
 import { PdfPane } from "./components/PdfPane";
 import { SplitLayout } from "./components/SplitLayout";
 import { IS_WEB_BUILD } from "./lib/appMode";
+import { selectionForModel } from "./lib/selectionScripts";
 import { createReaderId } from "./lib/readerId";
 import { loadWebSettings, prepareDemoConnection } from "./lib/webApi";
 import { splitIntoReadableChunks as splitStreamChunks } from "./lib/streaming";
@@ -32,6 +33,7 @@ import {
 } from "./state/cards";
 import type {
   AppConfig,
+  AssistantPage,
   CloudBalance,
   ConnectionSettings,
   OpenedPdf,
@@ -40,6 +42,7 @@ import type {
   PdfContextSelection,
   PdfHighlight,
   PdfTab,
+  SelectionScript,
 } from "./types";
 
 // Only for the bundled sample, never a user file. Page numbers refer to
@@ -112,6 +115,8 @@ export default function App() {
   // deliberately NOT surfaced here; it lives in Settings → 测试连接.
   const [cloudBalance, setCloudBalance] = useState<CloudBalance | null>(null);
   const [tabs, setTabs] = useState<PdfTab[]>([]);
+  // Scroll events should not re-render the PDF or re-parse every answer.
+  const panelScroll = useRef(new Map<string, Record<AssistantPage, number>>());
   // 论文导读卡 per tab id (web build).
   const guideRequests = useRef(new Map<string, AbortController>());
   const demoRequest = useRef<AbortController | null>(null);
@@ -288,6 +293,8 @@ export default function App() {
     if (guideRequests.current.has(tabId)) return;
     const request = new AbortController();
     guideRequests.current.set(tabId, request);
+    const scroll = panelScroll.current.get(tabId);
+    if (scroll) scroll.guide = 0;
     try {
       await runGuide(tab, force, request.signal, preview);
     } finally {
@@ -464,11 +471,13 @@ export default function App() {
       fileUrl: URL.createObjectURL(file),
       filePath,
       cards: [],
+      assistantPage: IS_WEB_BUILD ? "guide" : "reading",
       lastPageIndex: 0,
       lastScrollTop: 0,
       highlights: [],
       highlightsDirty: false,
     };
+    panelScroll.current.set(nextTab.id, { guide: 0, reading: 0 });
     setTabs((current) => [...current, nextTab]);
     setActiveTabId(nextTab.id);
     if (IS_WEB_BUILD) {
@@ -513,12 +522,21 @@ export default function App() {
     );
   }
 
+  function selectAssistantPage(page: AssistantPage) {
+    setTabs((current) => current.map((tab) =>
+      tab.id === activeTabId ? { ...tab, assistantPage: page } : tab,
+    ));
+  }
+
   function dispatchCardActionForTab(tabId: string, action: Parameters<typeof cardsReducer>[1]) {
     setTabs((current) =>
       current.map((tab) =>
         tab.id === tabId
           ? {
               ...tab,
+              // Only a fresh selection changes the page. Background chunks
+              // and completed requests must respect subsequent manual switches.
+              assistantPage: action.type === "add_card" ? "reading" : tab.assistantPage,
               cards: cardsReducer(tab.cards, action),
             }
           : tab,
@@ -537,9 +555,12 @@ export default function App() {
     tabId: string,
     text: string,
     pageNumber: number | null,
-    mode: "translate" | "ask",
+    scripts?: SelectionScript[],
   ) {
-    const card = createCard(text, pageNumber, mode);
+    const card = createCard(text, pageNumber, "translate");
+    card.scripts = scripts;
+    const scroll = panelScroll.current.get(tabId);
+    if (scroll) scroll.reading = 0;
     dispatchCardActionForTab(tabId, { type: "add_card", card });
     return card;
   }
@@ -579,12 +600,12 @@ export default function App() {
     }
   }
 
-  async function handleTranslate(text: string, pageNumber: number | null) {
+  async function handleTranslate(text: string, pageNumber: number | null, scripts?: SelectionScript[]) {
     if (!activeTabId) {
       return;
     }
     if (IS_WEB_BUILD && !config.isReady) return openSettingsModal(true);
-    const card = createSelectionCardForTab(activeTabId, text, pageNumber, "translate");
+    const card = createSelectionCardForTab(activeTabId, text, pageNumber, scripts);
     await runTranslation(card, activeTabId);
   }
 
@@ -678,12 +699,12 @@ export default function App() {
     }
   }
 
-  function findLatestTranslateCardForText(tabId: string, text: string): PassageCard | null {
-    const trimmed = text.trim();
+  function findLatestTranslateCardForText(tabId: string, selection: PdfContextSelection): PassageCard | null {
+    const trimmed = selectionForModel(selection.text, selection.scripts).trim();
     const sourceCards = tabs.find((tab) => tab.id === tabId)?.cards ?? [];
     for (let index = sourceCards.length - 1; index >= 0; index -= 1) {
       const card = sourceCards[index];
-      if (card.mode === "translate" && card.selectionText.trim() === trimmed) {
+      if (card.mode === "translate" && selectionForModel(card.selectionText, card.scripts).trim() === trimmed) {
         return card;
       }
     }
@@ -715,7 +736,7 @@ export default function App() {
     }
   }
 
-  function handleSelectionCaptured(text: string, pageNumber: number | null) {
+  function handleSelectionCaptured(text: string, pageNumber: number | null, scripts?: SelectionScript[]) {
     // When the user has switched to "menu" trigger mode, raw selections never
     // fire translation — only the right-click menu does. This keeps users who
     // rely on right-click for the Obsidian flow from burning API calls on
@@ -730,7 +751,7 @@ export default function App() {
       }
       return;
     }
-    void handleTranslate(text, pageNumber);
+    void handleTranslate(text, pageNumber, scripts);
   }
 
   function handleContextSelection(selection: PdfContextSelection) {
@@ -760,7 +781,7 @@ export default function App() {
       contextMenu.tabId,
       contextMenu.selection.text,
       contextMenu.selection.startPage,
-      "translate",
+      contextMenu.selection.scripts,
     );
     void runTranslation(card, contextMenu.tabId);
   }
@@ -1010,7 +1031,7 @@ export default function App() {
       setToast("请先在 Settings 配置 Obsidian vault 路径");
       return;
     }
-    const matched = findLatestTranslateCardForText(contextMenu.tabId, contextMenu.selection.text);
+    const matched = findLatestTranslateCardForText(contextMenu.tabId, contextMenu.selection);
     if (matched?.status === "done") {
       void fireAppendNote({
         pdfName: contextMenu.pdfName,
@@ -1029,7 +1050,7 @@ export default function App() {
         contextMenu.tabId,
         contextMenu.selection.text,
         contextMenu.selection.startPage,
-        "translate",
+        contextMenu.selection.scripts,
       );
       cardId = card.id;
       void runTranslation(card, contextMenu.tabId);
@@ -1098,6 +1119,7 @@ export default function App() {
 
   function handleTabClosed(tabId: string) {
     closeGuide(tabId);
+    panelScroll.current.delete(tabId);
     forgetPaper(tabId);
     setTabs((current) => {
       const closingIndex = current.findIndex((tab) => tab.id === tabId);
@@ -1166,6 +1188,9 @@ export default function App() {
         }
         right={
           <AssistantPanel
+            page={activeTab?.assistantPage ?? "reading"}
+            onPageChange={selectAssistantPage}
+            scrollPositions={activeTab ? panelScroll.current.get(activeTab.id) : undefined}
             cards={cards}
             provider={config.provider}
             connectionLabel={config.connectionLabel}

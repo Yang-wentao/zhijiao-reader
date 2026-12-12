@@ -213,7 +213,6 @@ textarea {
   padding: 16px;
 }
 
-.empty-state h2,
 .setup-screen h1 {
   margin: 0;
   font-family: "Avenir Next", "Segoe UI", sans-serif;
@@ -242,7 +241,6 @@ textarea {
 }
 
 .panel-copy,
-.empty-state p,
 .setup-screen p,
 .card-selection {
   margin: 0;
@@ -414,8 +412,7 @@ textarea {
   --right-line-height: 1.7;
 }
 
-.assistant-panel .card-stack,
-.assistant-panel .empty-state {
+.assistant-panel .card-stack {
   font-size: var(--right-font-size);
   line-height: var(--right-line-height);
 }
@@ -551,6 +548,8 @@ textarea {
 
 .card-stack {
   flex: 1;
+  min-height: 0;
+  overflow-anchor: none;
   overflow: auto;
   padding: 18px;
   display: flex;
@@ -653,6 +652,13 @@ textarea {
   gap: 8px 10px;
 }
 
+.card-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  align-items: baseline;
+}
+
 .card-header-meta {
   grid-area: meta;
   min-width: 0;
@@ -692,6 +698,19 @@ textarea {
   scrollbar-width: thin;
   scrollbar-color: rgba(31, 53, 94, 0.25) transparent;
 }
+
+.card-selection-preview:has(sup, sub) {
+  white-space: pre-line;
+}
+
+.selection-script-pair {
+  display: inline-grid;
+  vertical-align: middle;
+  line-height: 1;
+}
+
+.selection-script-pair sup { grid-area: 1 / 1; }
+.selection-script-pair sub { grid-area: 2 / 1; }
 
 .card-selection-preview::-webkit-scrollbar {
   width: 6px;
@@ -829,11 +848,31 @@ textarea {
   white-space: pre-wrap;
 }
 
-.message-content .katex-display {
+/* Numbered formulas share the available width with the equation tag.
+   Let the tag float to the next line if there is no space beside the math. */
+.passage-card .katex-display {
   margin: 0.45rem 0;
+  max-width: 100%;
   overflow-x: auto;
-  overflow-y: hidden;
-  padding-bottom: 2px;
+  padding-block: 0.15em;
+}
+
+.passage-card .katex-display > .katex > .katex-html {
+  display: flow-root;
+  /* KaTeX keeps each .base indivisible; only break at its permitted
+     operator boundaries. Scroll if even one such chunk is too wide. */
+  white-space: normal;
+}
+
+.passage-card .katex-display > .katex > .katex-html > .tag {
+  position: static;
+  float: right;
+  margin-left: 0.85em;
+}
+
+.passage-card .katex-display.leqno > .katex > .katex-html > .tag {
+  float: left;
+  margin: 0 0.85em 0 0;
 }
 
 .message-content .katex {
@@ -1021,16 +1060,11 @@ textarea {
   font-size: 0.92rem;
 }
 
-.setup-screen,
-.empty-state {
+.setup-screen {
   margin: auto;
   max-width: 540px;
   text-align: center;
   padding: 24px;
-}
-
-.empty-state-panel {
-  margin-top: 60px;
 }
 
 /* ====== PDF drop zone ====== */
@@ -1131,38 +1165,6 @@ textarea {
   background: rgba(102, 136, 194, 0.04);
 }
 
-.empty-state-tips {
-  margin: 18px auto 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: 320px;
-  text-align: left;
-  font-size: 0.92rem;
-  color: #4d5b75;
-}
-
-.empty-state-tips li {
-  position: relative;
-  padding-left: 18px;
-}
-
-.empty-state-tips li::before {
-  content: "·";
-  position: absolute;
-  left: 6px;
-  top: -2px;
-  font-size: 1.4rem;
-  color: rgba(102, 136, 194, 0.65);
-  line-height: 1;
-}
-
-.empty-state-tips strong {
-  color: #1f355e;
-  font-weight: 600;
-}
 
 .settings-key-hint {
   margin: 14px 0 0;
@@ -1253,6 +1255,10 @@ textarea {
 
   .pane-right {
     min-height: 45vh;
+  }
+
+  .assistant-panel:has(.assistant-tabs) {
+    height: max(390px, 55dvh);
   }
 
   /* Deliberately NOT stacking the toolbar here: the one-row rules above hold
@@ -1607,35 +1613,95 @@ textarea {
 
 /* ── 论文导读卡 ─────────────────────────────────────────────────────────── */
 
-.guide-trigger {
-  border: 1px solid rgba(31, 53, 94, 0.16);
-  border-radius: 999px;
-  padding: 7px 12px;
-  background: rgba(255, 255, 255, 0.9);
-  color: #1f355e;
-  font-size: 0.82rem;
-  font-weight: 600;
-  white-space: nowrap;
-  flex: 0 0 auto;
+.assistant-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  flex: none;
+  border-bottom: 1px solid rgba(31, 53, 94, 0.1);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.assistant-tabs button {
+  position: relative;
+  min-width: 0;
+  min-height: 45px;
+  padding: 8px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 0;
+  font: 500 14px/1.4 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: transparent;
+  color: #53637b;
   cursor: pointer;
-  transition: background 0.12s ease, box-shadow 0.12s ease;
+  white-space: nowrap;
 }
 
-.guide-trigger:hover {
-  background: rgba(31, 53, 94, 0.08);
+.assistant-tabs button:hover {
+  background: #21539008;
 }
 
-/* Before the first guide of a paper: the filled style draws the eye to it. */
-.guide-trigger.is-fresh {
-  background: #1f355e;
-  border-color: #1f355e;
-  color: #fff;
-  box-shadow: 0 6px 16px rgba(31, 53, 94, 0.22);
+.assistant-tabs button[aria-selected="true"] {
+  color: #1f4681;
+  font-weight: 650;
 }
 
-.guide-trigger.is-fresh:hover {
-  background: #2a4678;
+.assistant-tabs button[aria-selected="true"]::after {
+  position: absolute;
+  content: "";
+  bottom: -1px;
+  width: min(90px, 80%);
+  height: 3px;
+  background: #315d9b;
+  border-radius: 3px 3px 0 0;
 }
+
+.assistant-tabs button:focus-visible,
+.card-stack:focus-visible {
+  outline: 2px solid #7196c8;
+  outline-offset: -2px;
+}
+
+.translation-count {
+  min-width: 19px;
+  padding: 0 5px;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 19px;
+  font-variant-numeric: tabular-nums;
+  background: #25529412;
+}
+
+.guide-busy {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #be8130;
+}
+
+.card-stack[hidden] {
+  display: none;
+}
+
+.assistant-placeholder {
+  text-align: center;
+  max-width: 350px;
+  margin: 48px auto 0;
+  padding: 0 10px;
+  color: #42536c;
+  line-height: 1.7;
+}
+
+.assistant-placeholder h2 {
+  color: #1f355e;
+  font-size: 1.28em;
+  margin: 0 0 10px;
+}
+
+.assistant-placeholder p { margin: 0; text-wrap: pretty; }
+.assistant-placeholder .guide-trigger { margin: 22px 0 15px; font-size: 15px; }
+.assistant-placeholder .guide-disclosure { color: #647289; font-size: 0.87em; }
 
 .guide-card {
   border-color: rgba(31, 53, 94, 0.18);
@@ -1728,28 +1794,27 @@ textarea {
   overflow-wrap: anywhere;
 }
 
-/* The 生成论文导读卡 button adds a fourth item to the right pane's header.
-   On a narrow pane, drop the model chip's provider label first, then the
-   title, then the whole chip (the model is still shown in 设置), so the
-   buttons never get clipped. */
+/* Keep both reading tabs and the settings button available in narrow panes. */
 .assistant-panel {
   container-type: inline-size;
 }
 
 @container (max-width: 520px) {
-  .assistant-header .model-chip-row .model-provider {
-    display: none;
-  }
-}
-
-@container (max-width: 470px) {
-  .assistant-header .assistant-title-group {
-    display: none;
-  }
+  .assistant-header .model-chip-row .model-provider { display: none; }
 }
 
 @container (max-width: 400px) {
-  .assistant-header .model-chip-row {
-    display: none;
-  }
+  .assistant-header .model-chip-row { display: none; }
+  .card-stack { padding: 12px; }
+}
+
+@container (max-width: 305px) {
+  .assistant-header .assistant-title-group { display: none; }
+  .assistant-tabs button { gap: 4px; font-size: 13px; }
+  .card-stack { padding: 8px; }
+  .passage-card { padding: 12px; }
+}
+
+@container (max-width: 215px) {
+  .translation-count { display: none; }
 }

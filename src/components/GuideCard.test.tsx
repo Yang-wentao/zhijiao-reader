@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { createCard } from "../state/cards";
 import { GuideCard } from "./GuideCard";
 import { AssistantPanel } from "./AssistantPanel";
 import type { PaperGuide } from "../types";
@@ -51,8 +52,10 @@ describe("GuideCard", () => {
   });
 });
 
-describe("AssistantPanel guide button", () => {
+describe("AssistantPanel reading tabs", () => {
   const baseProps = {
+    page: "guide" as const,
+    onPageChange: vi.fn(),
     cards: [],
     provider: "cloud" as const,
     connectionLabel: "",
@@ -79,11 +82,28 @@ describe("AssistantPanel guide button", () => {
   it("hides the button when guides are unavailable", () => {
     render(<AssistantPanel {...baseProps} />);
     expect(screen.queryByRole("button", { name: "生成论文导读卡" })).toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
   });
 
-  it("pins the guide card above passage cards", () => {
-    render(<AssistantPanel {...baseProps} canGenerateGuide guide={doneGuide} />);
-    expect(screen.getByRole("article", { name: "论文导读卡" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "论文导读" })).toBeInTheDocument();
+  it("keeps guide and translation scroll positions separate, including unsent questions", () => {
+    const card = createCard("Selected paragraph", 3, "translate");
+    const props = { ...baseProps, canGenerateGuide: true, guide: doneGuide, cards: [card] };
+    const { rerender } = render(<AssistantPanel {...props} />);
+    const guide = screen.getByRole("tabpanel", { name: "论文导读" });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.scroll(guide, { target: { scrollTop: 350 } });
+    fireEvent.click(screen.getByRole("tab", { name: "翻译与追问" }));
+    expect(props.onPageChange).toHaveBeenCalledWith("reading");
+    rerender(<AssistantPanel {...props} page="reading" />);
+    expect(screen.queryByRole("article", { name: "论文导读卡" })).toBeNull();
+    const reading = screen.getByRole("tabpanel", { name: "翻译与追问" });
+    expect(reading.scrollTop).toBe(0);
+    fireEvent.scroll(reading, { target: { scrollTop: 220 } });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "这个符号是什么意思？" } });
+    rerender(<AssistantPanel {...props} />);
+    expect(guide.scrollTop).toBe(350);
+    rerender(<AssistantPanel {...props} page="reading" />);
+    expect(reading.scrollTop).toBe(220);
+    expect(screen.getByRole("textbox")).toHaveValue("这个符号是什么意思？");
   });
 });

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>知交文献阅读 — AI 论文导读、公式翻译与段落追问</title>
-<meta name="description" content="左边读原文，右边看译文。用论文导读卡定位章节，选段翻译、对照公式、继续追问。支持网页版、macOS 和 Windows。">
+<meta name="description" content="左边读原文，右边看译文。用论文导读卡定位章节，翻译时对照公式、读懂术语，围绕选段总结与追问。支持网页版、macOS 和 Windows。">
 <link rel="icon" href="icon.png">
 <meta property="og:title" content="知交文献阅读">
 <meta property="og:description" content="从论文导读卡跳回原文，逐段对照译文和公式，随时追问。">
@@ -285,7 +285,7 @@
   </header>
   <div class="hero">
     <h1><span>左边读原文<span class="comma">，</span></span><span class="ink">右边看译文<svg viewBox="0 0 340 20" aria-hidden="true"><path d="M1 16Q145 -8 336 9Q207 4 3 20Z" fill="#edb451"/></svg></span></h1>
-    <p><span>为理工科研究生而作。</span><span>章节导航、公式翻译、选段总结与追问。</span></p>
+    <p><span>为理工科研究生而作。</span><span>论文导读卡、公式翻译与术语解析、选段总结与追问。</span></p>
     <div class="actions">
       <a id="demo" class="btn primary" href="/app/">一键体验<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
       <a class="btn" href="#download"><svg class="icon" aria-hidden="true"><use href="#down"/></svg>下载桌面版</a>
@@ -355,9 +355,9 @@
       <code class="raw">Ca = H · WaKV</code>
       <h3>用知交选段翻译</h3>
       <p>上下标按数学结构排版，还能按编号逐行核对推导。</p>
-      <div class="typeset"><math aria-label="C 下标 a 等于 H 乘 W 下标 a 上标 KV">
-        <msub><mi>C</mi><mi>a</mi></msub><mo>=</mo><mi>H</mi><mo>⋅</mo>
-        <msubsup><mi>W</mi><mi>a</mi><mrow><mi>K</mi><mi>V</mi></mrow></msubsup>
+      <div class="typeset"><math aria-label="C 上标 a 等于 H 乘 W 上标 aKV">
+        <msup><mi>C</mi><mi>a</mi></msup><mo>=</mo><mi>H</mi><mo>⋅</mo>
+        <msup><mi>W</mi><mrow><mi>a</mi><mi>K</mi><mi>V</mi></mrow></msup>
       </math><span>（9）</span></div>
     </div>
     <figure>
@@ -377,13 +377,13 @@
       </div>
       <div class="tool">
         <svg class="icon" aria-hidden="true"><use href="#formula"/></svg>
-        <h3>公式与术语</h3>
+        <h3>公式翻译与术语解析</h3>
         <p>译文中的数学公式按原有结构排版。专业术语单独解释，方便对照上下文。</p>
       </div>
       <div class="tool">
         <svg class="icon" aria-hidden="true"><use href="#ask"/></svg>
         <h3>选段总结与追问</h3>
-        <p>先问「这段的核心结论是什么？」，再追问证明用到了哪些假设。对话保留在这段原文旁。</p>
+        <p>点击「总结这段」提炼要点，再追问证明用到了哪些假设。问题和回答都留在这张译文卡片里。</p>
       </div>
       <div class="tool">
         <svg class="icon" aria-hidden="true"><use href="#pages"/></svg>
@@ -455,7 +455,7 @@
     </details>
     <details>
       <summary>怎样试读第一篇论文？</summary>
-      <p>在「设置」中完成模型连接。把可以选中文字的 PDF 拖入左栏，选中一段英文，右栏就会显示译文。点击「生成论文导读卡」即可排队等待 PDF 加载，也可在设置中开启自动导读。扫描版 PDF 需先完成文字识别。</p>
+      <p>在「设置」中完成模型连接。把可以选中文字的 PDF 拖入左栏，选中一段英文，右栏就会显示译文。在「论文导读」页可生成导读卡，点击章节页码回到原文。选段翻译时，右栏自动切到「翻译与追问」，点「论文导读」可接着看之前的导读。扫描版 PDF 需先完成文字识别。</p>
     </details>
   </section>
 </main>

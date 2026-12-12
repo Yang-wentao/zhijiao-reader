@@ -30,6 +30,7 @@ A prime \`'\` already IS a superscript, so a second superscript right after it i
 | \`{X'}^2\` | \`X'^2\` |
 
 ### Preserve math structure
+In PDF selections, ^{...} means superscript and _{...} means subscript. Preserve the entire group on its original side, including letter case and order. For example, W^{aZ} has the single superscript aZ. Never rewrite it as W_a^Z. Use the same notation in terminology explanations and follow-up answers.
 Keep every subscript, superscript, integral, sum, fraction, absolute value, inequality, and norm exactly as in the source. Do not paraphrase math into Chinese prose.
 
 ### Term-explanation section

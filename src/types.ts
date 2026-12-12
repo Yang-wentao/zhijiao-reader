@@ -84,9 +84,13 @@ export type CardMessage = {
   timing?: MessageTiming;
 };
 
+// UTF-16 offsets in the original browser selection, before any model formatting.
+export type SelectionScript = { start: number; end: number; kind: "sup" | "sub" };
+
 export type PassageCard = {
   id: string;
   selectionText: string;
+  scripts?: SelectionScript[];
   pageNumber: number | null;
   mode: CardMode;
   messages: CardMessage[];
@@ -98,6 +102,8 @@ export type PassageCard = {
   lastQuestion: string | null;
 };
 
+export type AssistantPage = "guide" | "reading";
+
 export type PdfTab = {
   id: string;
   fileName: string;
@@ -107,6 +113,7 @@ export type PdfTab = {
   // disabled in that case.
   filePath: string | null;
   cards: PassageCard[];
+  assistantPage: AssistantPage;
   // Zero-based page index the user was last on. Restored as the Viewer's
   // `initialPage`, gets the document roughly to the right page on remount.
   lastPageIndex: number;
@@ -140,6 +147,7 @@ export type SelectionOverlay = {
 
 export type PdfContextSelection = {
   text: string;
+  scripts?: SelectionScript[];
   startPage: number | null;
   endPage: number | null;
   x: number;

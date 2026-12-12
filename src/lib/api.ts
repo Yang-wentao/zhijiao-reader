@@ -1,4 +1,5 @@
 import { IS_WEB_BUILD } from "./appMode";
+import { selectionForModel } from "./selectionScripts";
 import { readSseStream } from "./sse";
 import { streamByokAsk, streamByokGuide, streamByokTranslation } from "./byok";
 import {
@@ -241,7 +242,7 @@ export async function streamTranslation(
   handlers: StreamHandlers,
 ) {
   const payload = {
-    selectionText: card.selectionText,
+    selectionText: selectionForModel(card.selectionText, card.scripts),
     pageNumber: card.pageNumber,
   };
   // The gateway speaks the same SSE protocol and payload shape as the local
@@ -250,7 +251,7 @@ export async function streamTranslation(
   if (IS_WEB_BUILD) {
     const byok = webByokTarget(loadWebSettings());
     if (byok) {
-      return streamByokTranslation(byok, card.selectionText, card.pageNumber, handlers);
+      return streamByokTranslation(byok, payload.selectionText, card.pageNumber, handlers);
     }
     return streamRequest("/v1/translate/stream", payload, handlers, webAuthHeaders());
   }
@@ -264,7 +265,7 @@ export async function streamAsk(
   handlers: StreamHandlers,
 ) {
   const payload = {
-    selectionText: card.selectionText,
+    selectionText: selectionForModel(card.selectionText, card.scripts),
     pageNumber: card.pageNumber,
     question,
     history,
@@ -272,7 +273,7 @@ export async function streamAsk(
   if (IS_WEB_BUILD) {
     const byok = webByokTarget(loadWebSettings());
     if (byok) {
-      return streamByokAsk(byok, card.selectionText, card.pageNumber, question, history, handlers);
+      return streamByokAsk(byok, payload.selectionText, card.pageNumber, question, history, handlers);
     }
     return streamRequest("/v1/ask/stream", payload, handlers, webAuthHeaders());
   }
