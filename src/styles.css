@@ -80,15 +80,86 @@ textarea {
    on a narrow pane the zoom/save controls dropped to a second line while the
    right pane squeezed 设置 into vertical text. Only the tab strip is
    flexible: it shrinks (and scrolls internally) while every button keeps its
-   size.
-   Deliberately NOT `overflow-x: auto` here — the search popover renders
-   inside this row, and a scroll container would clip it. */
+   size. The search panel is positioned inside the active PDF viewer. */
 .pdf-toolbar {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
+
+.pdf-toolbar:has(+ .pdf-reading-hint) {
+  padding-bottom: 4px;
+  border: 0;
+}
+
+.pdf-reading-hint {
+  margin: 0;
+  padding: 0 20px 8px;
+  font: 12px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #717b8a;
+  border-bottom: 1px solid rgba(31, 35, 41, 0.08);
+}
+
+.pdf-search-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #1f355e;
+  background: transparent;
+  padding: 9px;
+}
+
+.pdf-search-trigger[aria-expanded="true"] { background: #e5ebf5; }
+
+.pdf-search {
+  position: absolute;
+  z-index: 10;
+  top: 10px;
+  right: 12px;
+  width: min(312px, calc(100% - 24px));
+  max-height: calc(100% - 20px);
+  overflow: auto;
+  padding: 13px;
+  background: #fff;
+  border: 1px solid #dce3ed;
+  border-radius: 15px;
+  box-shadow: 0 8px 28px #1f355e24;
+  color: #374960;
+  font: 13px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.pdf-search-row, .pdf-search-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pdf-search-row + .pdf-search-row { margin-top: 10px; flex-wrap: wrap; }
+.pdf-search-row label { gap: 4px; cursor: pointer; }
+.pdf-search-row input[type="checkbox"] { margin: 0; accent-color: #1f355e; }
+.pdf-search-row [role="status"] { margin-right: auto; font-variant-numeric: tabular-nums; }
+.pdf-search-input {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid #d3dce8;
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.pdf-search-input:focus { outline: 2px solid #7897c7; outline-offset: -1px; }
+.pdf-search-row button {
+  border: 0;
+  background: #edf1f7;
+  border-radius: 8px;
+  color: #1f355e;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+.pdf-search-row button:hover:not(:disabled) { background: #dde6f5; }
+.pdf-search-row button:disabled { opacity: .5; cursor: default; }
 
 .upload-button {
   position: relative;
@@ -409,7 +480,7 @@ textarea {
      the user's chosen font level + line-height level (see AssistantPanel.tsx).
      Kept here as fallback for unit tests that render with no inline style. */
   --right-font-size: 16px;
-  --right-line-height: 1.7;
+  --right-line-height: 1.6;
 }
 
 .assistant-panel .card-stack {
@@ -513,15 +584,18 @@ textarea {
   cursor: not-allowed;
 }
 
-/* Floating "back to top" button shown when the user has scrolled the card
-   stack down past SCROLL_TOP_THRESHOLD. Sits inside .assistant-panel which is
-   position: relative, so it pins to the right pane regardless of split ratio. */
+/* Leave a separate strip below the scroller while the button is visible.
+   Even mid-scroll the control never covers a line of text or a form action. */
+.assistant-panel:has(.scroll-to-top-fab) .card-stack:not([hidden]) {
+  margin-bottom: 50px;
+}
+
 .scroll-to-top-fab {
   position: absolute;
   right: 18px;
-  bottom: 22px;
-  width: 38px;
-  height: 38px;
+  bottom: 7px;
+  width: 36px;
+  height: 36px;
   border: 0;
   border-radius: 50%;
   background: rgba(31, 53, 94, 0.9);
@@ -672,31 +746,33 @@ textarea {
   grid-area: actions;
 }
 
-.card-selection {
+.selection-block {
   grid-area: selection;
-  font-size: 0.96rem;
-  line-height: 1.38;
-  /* `normal` collapses the hard newlines that PDF copy-paste inevitably leaves
-     in the middle of sentences (column-wrap artefacts). The result is a single
-     readable paragraph that the user can scroll. */
+  min-width: 0;
+}
+
+.card-selection {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-/* Original passage preview shown at the top of every card.
-   - Long passages stay limited in height (so the card doesn't push the
-     translation off-screen) but become independently scrollable so the user
-     can read the full source.
-   - Subtle inset border on hover hints "you can scroll inside me". */
-.card-selection-preview {
-  position: relative;
-  max-height: 14em;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-right: 8px;
-  /* Slim scrollbar that doesn't fight the soft cream card background. */
-  scrollbar-width: thin;
-  scrollbar-color: rgba(31, 53, 94, 0.25) transparent;
+.card-selection-preview:not(.expanded) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+
+.selection-toggle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 4px auto -4px;
+  color: #425e8c;
+}
+
+.selection-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
 }
 
 .card-selection-preview:has(sup, sub) {
@@ -711,19 +787,6 @@ textarea {
 
 .selection-script-pair sup { grid-area: 1 / 1; }
 .selection-script-pair sub { grid-area: 2 / 1; }
-
-.card-selection-preview::-webkit-scrollbar {
-  width: 6px;
-}
-
-.card-selection-preview::-webkit-scrollbar-thumb {
-  background: rgba(31, 53, 94, 0.25);
-  border-radius: 3px;
-}
-
-.card-selection-preview::-webkit-scrollbar-thumb:hover {
-  background: rgba(31, 53, 94, 0.4);
-}
 
 .secondary-button,
 .icon-button,
@@ -854,6 +917,8 @@ textarea {
   margin: 0.45rem 0;
   max-width: 100%;
   overflow-x: auto;
+  /* KaTeX struts can extend a few pixels beyond the visible glyphs. */
+  overflow-y: hidden;
   padding-block: 0.15em;
 }
 
@@ -901,33 +966,99 @@ textarea {
   resize: vertical;
 }
 
+.card-send-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 12px;
+}
+
+.card-send-row span {
+  font: 12px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #67758c;
+  margin-right: auto;
+}
+
+.card-send-row button { min-width: 88px; }
+
 .settings-modal-backdrop {
   position: fixed;
   inset: 0;
+  z-index: 1100;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: min(4vh, 20px) min(4vw, 20px);
   background: rgba(20, 24, 31, 0.24);
   backdrop-filter: blur(4px);
 }
 
-/* The web build's settings screen is one code plus one preference, so the
-   desktop's two-column 760px sheet reads as a mostly-empty box. `.is-web`
-   narrows it to a single column. */
-.settings-modal.is-web {
-  width: min(460px, 100%);
+.settings-modal.is-web { width: min(512px, 100%); }
+.settings-modal {
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
 }
 
-.settings-modal.is-web .settings-grid {
-  grid-template-columns: minmax(0, 1fr);
+.settings-modal .settings-grid { gap: 10px 12px; }
+.settings-modal .settings-field { gap: 4px; }
+.settings-modal .settings-field input,
+.settings-modal .settings-field select {
+  min-height: 40px;
+  padding-block: 7px;
+  border-radius: 10px;
 }
+
+.settings-modal .settings-key-hint {
+  color: #626d80;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.settings-campus-guide {
+  background: #f0f5fc;
+  border: 1px solid #d6e3f6;
+  border-radius: 12px;
+  padding: 11px 14px;
+  color: #374a65;
+  line-height: 1.6;
+  font-size: 13px;
+}
+.settings-campus-guide div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.settings-campus-guide strong { color: #213e68; font-size: 14px; }
+.settings-campus-guide a { color: #285697; text-underline-offset: 3px; }
+.settings-campus-guide p { margin: 5px 0 0; }
+
+.settings-reading {
+  margin-top: 12px;
+  border-top: 1px solid #e8ecf2;
+}
+.settings-reading summary {
+  cursor: pointer;
+  list-style: none;
+  font-weight: 500;
+  padding: 11px 0 2px;
+  color: #344e75;
+}
+.settings-reading summary::-webkit-details-marker { display: none; }
+.settings-reading summary span { display: inline-block; margin-left: 3px; }
+.settings-reading + .settings-reading { margin-top: 6px; }
+.settings-reading[open] summary span { transform: rotate(90deg); }
+.settings-reading .settings-field, .settings-auto-guide { margin-top: 10px; }
 
 .settings-public-code {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-bottom: 10px;
   padding: 12px 14px;
   border-radius: 14px;
   background: rgba(31, 53, 94, 0.07);
@@ -958,16 +1089,19 @@ textarea {
   font-weight: 600;
   letter-spacing: 0.04em;
   color: #1f355e;
+  overflow-wrap: anywhere;
   user-select: all;
 }
 
 .settings-modal {
-  width: min(760px, 100%);
-  max-height: min(88vh, 900px);
-  overflow: auto;
-  border-radius: 24px;
-  padding: 20px;
-  background: rgba(255, 255, 255, 0.96);
+  width: min(620px, 100%);
+  max-height: min(85vh, 660px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 20px;
+  outline: none;
+  background: #fff;
   box-shadow: 0 22px 48px rgba(19, 33, 68, 0.18);
 }
 
@@ -980,8 +1114,20 @@ textarea {
   gap: 12px;
 }
 
-.settings-modal-header {
-  margin-bottom: 16px;
+.settings-modal-header,
+.settings-modal-footer {
+  flex-shrink: 0;
+  padding: 11px 22px;
+  background: #fff;
+}
+
+.settings-modal-header { border-bottom: 1px solid #e8ecf2; }
+
+.settings-modal-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 22px;
 }
 
 .settings-modal-header h2 {
@@ -1026,16 +1172,13 @@ textarea {
 }
 
 .settings-field select {
+  -webkit-appearance: none;
   appearance: none;
-  background-image:
-    linear-gradient(45deg, transparent 50%, rgba(31, 53, 94, 0.72) 50%),
-    linear-gradient(135deg, rgba(31, 53, 94, 0.72) 50%, transparent 50%);
-  background-position:
-    calc(100% - 20px) calc(50% - 3px),
-    calc(100% - 14px) calc(50% - 3px);
-  background-size: 6px 6px, 6px 6px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' fill='none' stroke='%23334d75' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 12px center;
   background-repeat: no-repeat;
-  padding-right: 34px;
+  padding-right: 36px;
+  text-overflow: ellipsis;
 }
 
 .settings-field input:focus,
@@ -1049,15 +1192,32 @@ textarea {
 }
 
 .settings-modal-footer {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid rgba(31, 35, 41, 0.08);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  border-top: 1px solid #e1e6ee;
 }
 
+.settings-actions { justify-content: flex-end; gap: 10px; }
+.settings-discard { margin-right: auto; }
+.settings-test-result:empty { display: none; }
 .settings-test-result {
-  min-height: 1.5rem;
+  max-height: min(4.5em, 13vh);
+  overflow-wrap: anywhere;
+  overflow-y: auto;
   color: #334056;
-  font-size: 0.92rem;
+  font-size: 13px;
+}
+
+@media (max-width: 500px), (max-height: 480px) {
+  .settings-modal-header, .settings-modal-footer, .settings-modal-body { padding: 9px 12px; }
+  .settings-modal .settings-actions { gap: 5px; font-size: 13px; }
+  .settings-modal .settings-actions button { padding: 8px; }
+  .settings-modal .settings-actions .settings-discard { padding-inline: 0; }
+  .settings-modal.is-web .settings-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 350px) {
+  .settings-modal .settings-actions { flex-wrap: wrap; }
 }
 
 .setup-screen {
@@ -1270,12 +1430,6 @@ textarea {
 
   .settings-grid {
     grid-template-columns: 1fr;
-  }
-
-  .settings-modal-footer,
-  .settings-actions {
-    flex-direction: column;
-    align-items: stretch;
   }
 
 }
@@ -1714,8 +1868,8 @@ textarea {
 }
 
 .guide-body {
-  font-size: var(--right-font-size, 15px);
-  line-height: var(--right-line-height, 1.5);
+  font-size: var(--right-font-size, 16px);
+  line-height: var(--right-line-height, 1.6);
   color: #1f2329;
 }
 

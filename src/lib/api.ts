@@ -280,13 +280,10 @@ export async function streamAsk(
   return streamRequest("/api/ask/stream", payload, handlers);
 }
 
-// 论文导读卡. Web build only for now: 知交订阅 goes through the gateway's
-// /v1/guide/stream, a bring-your-own-key provider calls its API directly.
-
-export async function streamGuide(paperText: string, handlers: StreamHandlers, settings = loadWebSettings()) {
-  if (!IS_WEB_BUILD) {
-    throw new Error("桌面版暂不支持论文导读卡，请使用网页版。");
-  }
+// The desktop server owns credentials and routes to the selected provider.
+export async function streamGuide(paperText: string, handlers: StreamHandlers, webSettings?: ReturnType<typeof loadWebSettings>) {
+  if (!IS_WEB_BUILD) return streamRequest("/api/guide/stream", { paperText }, handlers);
+  const settings = webSettings ?? loadWebSettings();
   const byok = webByokTarget(settings);
   if (byok) {
     return streamByokGuide(byok, paperText, handlers);

@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { buildAskMessages, buildTranslationMessages } from "../prompts.js";
+import { buildAskMessages, buildGuideMessages, buildTranslationMessages } from "../prompts.js";
 import type { AIProvider, AskInput, ChatMessage, TranslationInput } from "./types.js";
 
 type ProviderOptions = {
@@ -19,6 +19,10 @@ export class CustomProvider implements AIProvider {
       timeout: 45_000,
     });
     this.model = options.model;
+  }
+
+  async streamGuide(paperText: string): Promise<AsyncIterable<string>> {
+    return this.streamMessages(buildGuideMessages(paperText), 0.3);
   }
 
   async streamTranslation(input: TranslationInput): Promise<AsyncIterable<string>> {

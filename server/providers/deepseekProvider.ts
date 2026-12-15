@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { buildAskMessages, buildTranslationMessages } from "../prompts.js";
+import { buildAskMessages, buildGuideMessages, buildTranslationMessages } from "../prompts.js";
 import type { AIProvider, AskInput, ChatMessage, TranslationInput } from "./types.js";
 
 export type DeepSeekThinkingMode = "enabled" | "disabled";
@@ -26,6 +26,10 @@ export class DeepSeekProvider implements AIProvider {
     this.thinkingMode = options.thinkingMode ?? "disabled";
   }
 
+  async streamGuide(paperText: string): Promise<AsyncIterable<string>> {
+    return this.streamMessages(buildGuideMessages(paperText), 0.3, "enabled");
+  }
+
   async streamTranslation(input: TranslationInput): Promise<AsyncIterable<string>> {
     return this.streamMessages(buildTranslationMessages(input.selectionText, input.pageNumber), 0.3);
   }
@@ -45,14 +49,14 @@ export class DeepSeekProvider implements AIProvider {
     this.thinkingMode = mode;
   }
 
-  private async streamMessages(messages: ChatMessage[], temperature: number): Promise<AsyncIterable<string>> {
+  private async streamMessages(messages: ChatMessage[], temperature: number, thinkingMode = this.thinkingMode): Promise<AsyncIterable<string>> {
     // DeepSeek v4 series: thinking mode is toggled via a top-level `thinking` field
     // in the request body, not the model name. The OpenAI Node SDK passes any
     // unknown body fields through to the upstream API verbatim, so we just include
     // it on the create() params (cast through unknown for the strict type check).
     // When thinking is enabled the model emits chain-of-thought into
     // reasoning_content; we ignore that and only stream choices[0].delta.content.
-    const isThinking = this.thinkingMode === "enabled";
+    const isThinking = thinkingMode === "enabled";
     const params = {
       model: this.model,
       temperature: isThinking ? undefined : temperature,
@@ -61,7 +65,7 @@ export class DeepSeekProvider implements AIProvider {
         role: message.role === "developer" ? "system" : message.role,
         content: message.content,
       })),
-      thinking: { type: this.thinkingMode },
+      thinking: { type: thinkingMode },
     };
     const stream = await this.client.chat.completions.create(
       params as unknown as Parameters<typeof this.client.chat.completions.create>[0],

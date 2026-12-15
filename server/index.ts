@@ -83,7 +83,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     createAIRouter({
       getProvider: () => getActiveRuntime(state).provider,
       getProviderName: () => state.activeProviderName,
-      getProviderOptions: () => ["cloud", "deepseek", "sjtu", "openai", "custom", "codex"],
+      getProviderOptions: () => ["cloud", "sjtu", "deepseek", "custom", "openai", "codex"],
       getCanSwitchProviders: () => true,
       getIsReady: () => getActiveRuntime(state).isReady,
       getModel: () => getActiveRuntime(state).model,
@@ -96,11 +96,12 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       getConnectionLabel: () => buildConnectionLabel(state.settings),
       getConnectionSettings: () => state.settings,
       saveConnectionSettings: async (settings) => {
+        const runtimes = createProviderRuntimeMap(settings);
+        await persistConnectionSettings(settings);
         state.settings = settings;
-        state.runtimes = createProviderRuntimeMap(settings);
+        state.runtimes = runtimes;
         state.activeProviderName = settings.activeProvider;
         state.setupRequired = false;
-        await persistConnectionSettings(settings);
       },
       testConnectionSettings,
       setProvider: (providerName) => {
@@ -194,6 +195,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
 
 function createUnavailableProvider(message: string): AIProvider {
   return {
+    async streamGuide() {
+      throw new Error(message);
+    },
     async streamTranslation() {
       throw new Error(message);
     },
@@ -379,7 +383,7 @@ function buildAppConfig(state: RuntimeState) {
     hasApiKey: state.activeProviderName === "codex" ? false : runtime.isReady,
     isReady: runtime.isReady,
     provider: state.activeProviderName,
-    providerOptions: ["cloud", "deepseek", "sjtu", "openai", "custom", "codex"] satisfies ProviderName[],
+    providerOptions: ["cloud", "sjtu", "deepseek", "custom", "openai", "codex"] satisfies ProviderName[],
     canSwitchProviders: true,
     model: runtime.model,
     modelOptions: runtime.modelOptions,
@@ -387,7 +391,7 @@ function buildAppConfig(state: RuntimeState) {
     reasoningEffort: runtime.reasoningEffort,
     reasoningEffortOptions: runtime.reasoningEffortOptions,
     canSwitchReasoningEffort: runtime.canSwitchReasoningEffort,
-    questionActionLabel: "Ask ZhiJiao",
+    questionActionLabel: "知交追问",
     maxSelectionChars: 8000,
     setupRequired: state.setupRequired || !runtime.isReady,
     connectionLabel: buildConnectionLabel(state.settings),

@@ -25,6 +25,36 @@ describe("PassageCard", () => {
     vi.restoreAllMocks();
   });
 
+  it("sends with Enter, reserving Shift+Enter and IME confirmation for editing", () => {
+    const onAsk = vi.fn();
+    const props = { card: buildCard(), questionActionLabel: "知交追问",
+      onAsk, onDismiss: vi.fn(), onToggle: vi.fn(), onRetry: vi.fn(), onNotice: vi.fn() };
+    const { rerender } = render(<PassageCard {...props} />);
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, { target: { value: "公式怎么推导？" } });
+    fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
+    expect(onAsk).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onAsk).toHaveBeenCalledWith("card-1", "公式怎么推导？");
+    expect(box).toHaveValue("");
+    rerender(<PassageCard {...props} card={buildCard({
+      status: "streaming", mode: "ask",
+      messages: [
+        { id: "m1", role: "assistant", content: "这是初始译文。" },
+        { id: "m2", role: "user", content: "公式怎么推导？" },
+      ],
+    })} />);
+    expect(screen.getByText("知交追问 · 第 3 页")).toBeVisible();
+    expect(screen.getByText("译文")).toBeVisible();
+    expect(screen.getByText("回答")).toBeVisible();
+    fireEvent.change(box, { target: { value: "再问一句" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onAsk).toHaveBeenCalledOnce();
+    expect(box).toHaveValue("再问一句");
+  });
+
   it("renders assistant paragraphs separately", () => {
     const card = buildCard({
       messages: [
@@ -94,7 +124,7 @@ describe("PassageCard", () => {
     expect(screen.getByText("首字 2.3 秒 · 完成 6.1 秒")).toBeInTheDocument();
   });
 
-  it("renders the full selected passage in the card header", () => {
+  it("keeps a fitting selection visible without an expand button", () => {
     const selectionText =
       "This is a long selected paragraph that should stay fully visible in the right panel without being truncated.";
 
@@ -112,6 +142,38 @@ describe("PassageCard", () => {
 
     expect(screen.getByText(selectionText)).toBeInTheDocument();
     expect(screen.getByText(selectionText)).toHaveClass("card-selection-preview");
+    expect(screen.queryByRole("button", { name: "展开原文" })).toBeNull();
+  });
+
+  it("toggles overflowing originals independently of the card and copies the full selection", async () => {
+    const selectionText = "This paragraph continues beyond the preview. ".repeat(12);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, "clipboard", { configurable: true, value: { writeText } });
+    // jsdom has no line layout. Simulate a paragraph taller than its four-line preview.
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(240);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(88);
+    const onToggle = vi.fn();
+    render(
+      <PassageCard
+        card={buildCard({ selectionText })}
+        questionActionLabel="追问"
+        onAsk={vi.fn()}
+        onDismiss={vi.fn()}
+        onToggle={onToggle}
+        onRetry={vi.fn()}
+        onNotice={vi.fn()}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: "展开原文" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)?.textContent).toBe(selectionText);
+    fireEvent.click(screen.getByRole("button", { name: "复制原文" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(selectionText));
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "收起原文" })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(onToggle).not.toHaveBeenCalled();
   });
 
   it("copies the latest assistant reply and reports success", async () => {

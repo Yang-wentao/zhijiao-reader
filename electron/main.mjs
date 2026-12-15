@@ -109,7 +109,7 @@ function createMainWindow() {
     width: 1680,
     height: 1040,
     minWidth: 1180,
-    minHeight: 760,
+    minHeight: 600,
     title: "知交文献阅读",
     icon: appIconPath,
     autoHideMenuBar: true,

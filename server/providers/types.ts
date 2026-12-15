@@ -14,6 +14,7 @@ export type AskInput = TranslationInput & {
 };
 
 export interface AIProvider {
+  streamGuide(paperText: string): Promise<AsyncIterable<string>>;
   streamTranslation(input: TranslationInput): Promise<AsyncIterable<string>>;
   streamAnswer(input: AskInput): Promise<AsyncIterable<string>>;
 }

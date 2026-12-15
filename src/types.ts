@@ -174,6 +174,7 @@ export type AppConfig = {
   setupRequired: boolean;
   connectionLabel: string;
   notesReady: boolean;
+  autoGuide?: boolean;
   translationTrigger: "selection" | "menu";
   // Author name stamped on new highlight comments (from Settings; defaults
   // to the OS account name).

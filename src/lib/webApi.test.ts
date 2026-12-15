@@ -137,6 +137,8 @@ describe("buildWebAppConfig", () => {
     expect(config.setupRequired).toBe(true);
     expect(config.isReady).toBe(false);
     expect(config.provider).toBe("cloud");
+    expect(config.providerOptions).toEqual(["cloud", "sjtu", "deepseek", "custom"]);
+    expect(config.questionActionLabel).toBe("知交追问");
     expect(config.notesReady).toBe(false);
     expect(config.connectionLabel).toBe("知交订阅 · deepseek-v4-flash");
   });

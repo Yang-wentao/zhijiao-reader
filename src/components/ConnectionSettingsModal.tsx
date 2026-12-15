@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { IS_WEB_BUILD } from "../lib/appMode";
 import { DEEPSEEK_MODEL_OPTIONS, SJTU_MODEL_OPTIONS } from "../lib/models";
 import { formatExpiry, webFetchPublicCode, type PublicTrialCode } from "../lib/webApi";
@@ -18,26 +18,6 @@ type ConnectionSettingsModalProps = {
 
 // Grouped so the hosted option reads as the easy default, and the
 // bring-your-own-key providers stay one click away rather than hidden.
-const PROVIDER_GROUPS = [
-  {
-    label: "订阅版",
-    options: [{ value: "cloud", label: "知交订阅（推荐 · 无需申请 API）" }],
-  },
-  {
-    label: "自带 API key（免费）",
-    options: [
-      { value: "deepseek", label: "DeepSeek" },
-      { value: "sjtu", label: "SJTU API" },
-      { value: "openai", label: "OpenAI" },
-      { value: "custom", label: "Custom API" },
-    ],
-  },
-  {
-    label: "高级",
-    options: [{ value: "codex", label: "Local Codex" }],
-  },
-] as const;
-
 const WEB_PROVIDER_GROUPS = [
   {
     label: "体验码",
@@ -46,12 +26,20 @@ const WEB_PROVIDER_GROUPS = [
   {
     label: "自带 API Key",
     options: [
+      { value: "sjtu", label: "SJTU API（交大 · 校内推荐 ★）" },
       { value: "deepseek", label: "DeepSeek" },
-      { value: "sjtu", label: "SJTU API（交大）" },
       { value: "custom", label: "自定义 API（OpenAI 兼容）" },
     ],
   },
 ] as const;
+
+const PROVIDER_GROUPS = IS_WEB_BUILD ? WEB_PROVIDER_GROUPS : [
+  ...WEB_PROVIDER_GROUPS,
+  { label: "更多连接", options: [
+    { value: "openai", label: "OpenAI" },
+    { value: "codex", label: "Local Codex" },
+  ] },
+];
 
 const CODEX_MODEL_OPTIONS = ["gpt-5.4-mini", "gpt-5.4", "gpt-5.3-codex-spark"] as const;
 const DEEPSEEK_THINKING_OPTIONS = [
@@ -79,8 +67,13 @@ function isOpenAIReasoningModel(model: string): boolean {
   );
 }
 
-export function ConnectionSettingsModal({
-  isOpen,
+export function ConnectionSettingsModal(props: ConnectionSettingsModalProps) {
+  if (!props.isOpen || !props.settings) return null;
+  return <SettingsDialog {...props} settings={props.settings} />;
+}
+
+// Opening a new dialog establishes a fresh baseline for close protection.
+function SettingsDialog({
   settings,
   isSaving,
   isTesting,
@@ -89,19 +82,44 @@ export function ConnectionSettingsModal({
   onChange,
   onSave,
   onTest,
-}: ConnectionSettingsModalProps) {
-  const activeProvider = settings?.activeProvider ?? "cloud";
+}: ConnectionSettingsModalProps & { settings: ConnectionSettings }) {
+  const activeProvider = settings.activeProvider;
+  const initial = useRef(settings);
+  const dialogRef = useRef<HTMLElement>(null);
+  const changed = settings !== initial.current;
+  const [closeRequested, setCloseRequested] = useState(false);
+  const credential = activeProvider === "cloud" ? settings.cloud.activationCode
+    : activeProvider === "codex" ? settings.codex.bin : settings[activeProvider].apiKey;
+  const incomplete = !credential.trim() || (activeProvider === "custom" &&
+    (!settings.custom.baseUrl.trim() || !settings.custom.model.trim()));
 
-  // 网页版 only: the gateway may be offering a 公开试用码 right now. Asked
+  function requestClose() {
+    if (isSaving) return;
+    if (!changed || JSON.stringify(settings) === JSON.stringify(initial.current)) onClose();
+    else {
+      setCloseRequested(true);
+      if (!incomplete) onSave();
+    }
+  }
+
+  useEffect(() => {
+    const previous = document.activeElement;
+    dialogRef.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    };
+  }, []);
+
+  // The gateway may be offering a 公开试用码 right now. Asked
   // again on every opening so an expired or used-up batch disappears.
   const [publicCode, setPublicCode] = useState<PublicTrialCode | null>(null);
   useEffect(() => {
-    if (!IS_WEB_BUILD || !isOpen || activeProvider !== "cloud") {
+    if (activeProvider !== "cloud") {
       return;
     }
     setPublicCode(null);
     let cancelled = false;
-    void webFetchPublicCode().then((result) => {
+    void webFetchPublicCode(IS_WEB_BUILD ? "/v1/public-code" : "/api/cloud/public-code").then((result) => {
       if (!cancelled) {
         setPublicCode(result);
       }
@@ -109,12 +127,9 @@ export function ConnectionSettingsModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, activeProvider]);
+  }, [activeProvider]);
 
   const currentSection = useMemo(() => {
-    if (!settings) {
-      return null;
-    }
     // 知交订阅：activation code is the only required field. Base URL is exposed
     // for self-hosters but hidden behind a details toggle so the common path
     // stays a single input.
@@ -139,43 +154,34 @@ export function ConnectionSettingsModal({
             />
           </label>
           <div className="settings-field settings-field-wide">
-            {IS_WEB_BUILD ? (
-              <>
-                {publicCode ? (
-                  <div className="settings-public-code">
-                    <p className="settings-public-code-title">今日公开试用码</p>
-                    <div className="settings-public-code-row">
-                      <code>{publicCode.code}</code>
-                      <button
-                        type="button"
-                        className="secondary-button"
-                        disabled={settings.cloud.activationCode === publicCode.code}
-                        onClick={() =>
-                          onChange({
-                            ...settings,
-                            cloud: { ...settings.cloud, activationCode: publicCode.code },
-                          })
-                        }
-                      >
-                        {settings.cloud.activationCode === publicCode.code ? "已填入" : "一键填入"}
-                      </button>
-                    </div>
-                    <p>
-                      {publicCode.expiresAt ? `有效至 ${formatExpiry(publicCode.expiresAt)}，` : ""}
-                      大家共用额度，用完即止。填入后点下方「保存设置」即可开始翻译。
-                    </p>
-                  </div>
-                ) : null}
-                <p className="settings-section-hint">
-                  填入体验码后可使用 DeepSeek，点「测试连接」查看剩余额度。也可在上方选择交大 SJTU API、DeepSeek 或自定义 API。
+            {publicCode ? (
+              <div className="settings-public-code">
+                <p className="settings-public-code-title">今日公开试用码</p>
+                <div className="settings-public-code-row">
+                  <code>{publicCode.code}</code>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={settings.cloud.activationCode === publicCode.code}
+                    onClick={() =>
+                      onChange({
+                        ...settings,
+                        cloud: { ...settings.cloud, activationCode: publicCode.code },
+                      })
+                    }
+                  >
+                    {settings.cloud.activationCode === publicCode.code ? "已填入" : "一键填入"}
+                  </button>
+                </div>
+                <p>
+                  {publicCode.expiresAt ? `有效至 ${formatExpiry(publicCode.expiresAt)}，` : ""}
+                  额度共享。填入后点「保存并关闭」。
                 </p>
-              </>
-            ) : (
-              <p className="settings-section-hint">
-                知交订阅已内置模型（DeepSeek v4-flash）与 API 额度，填入订阅码即可使用，无需自己申请 API key。
-                点下方「测试连接」可查看本月剩余额度。
-              </p>
-            )}
+              </div>
+            ) : null}
+            <p className="settings-section-hint">
+              填入体验码后可使用 DeepSeek，点「测试连接」查看剩余额度。
+            </p>
             {IS_WEB_BUILD ? null : (
               // The web build always talks to its own origin, so the base URL
               // knob only exists on the desktop (for self-hosters).
@@ -296,7 +302,7 @@ export function ConnectionSettingsModal({
           </label>
         ) : null}
         {IS_WEB_BUILD && activeProvider !== "custom" ? null : (
-          <label className={`settings-field ${activeProvider === "custom" ? "" : "settings-field-wide"}`.trim()}>
+          <label className={`settings-field ${activeProvider === "custom" || activeProvider === "sjtu" ? "" : "settings-field-wide"}`.trim()}>
             <span>Base URL</span>
             <input
               aria-label="Base URL"
@@ -364,7 +370,7 @@ export function ConnectionSettingsModal({
             </label>
           </>
         ) : activeProvider === "sjtu" ? (
-          <label className="settings-field">
+          <label className={IS_WEB_BUILD ? "settings-field settings-field-wide" : "settings-field"}>
             <span>模型</span>
             <select
               aria-label="Model name"
@@ -470,7 +476,7 @@ export function ConnectionSettingsModal({
           </label>
         )}
         <label className="settings-field settings-field-wide">
-          <span>API key</span>
+          <span>API Key</span>
           <input
             aria-label="API key"
             type="password"
@@ -487,102 +493,126 @@ export function ConnectionSettingsModal({
             }}
           />
         </label>
-        {IS_WEB_BUILD ? (
+        {(IS_WEB_BUILD || activeProvider === "sjtu") && (
           <div className="settings-field settings-field-wide">
-            <p className="settings-section-hint">
-              key 只保存在这个浏览器里。翻译请求由浏览器直接发给
+            {activeProvider === "sjtu" && (
+              <aside className="settings-campus-guide">
+                <div>
+                  <strong>上海交大师生免费获取方式</strong>
+                  <a href="https://apps.hpc.sjtu.edu.cn/posts/claw-guide-sjtu-api"
+                    target="_blank" rel="noopener noreferrer">申请说明 ↗</a>
+                </div>
+                <p>登录「交我办」搜索「致远一号」，即可申请个人 API Key（每周享校内免费 Token 额度）。将 Key 填入上方并点击底部「保存并关闭」，即可零成本使用知交。</p>
+              </aside>
+            )}
+            {IS_WEB_BUILD && <p className="settings-section-hint">
+              API Key 只存于本浏览器。请求直连
               {activeProvider === "custom" ? "你配置的服务" : activeProvider === "sjtu" ? "交大 SJTU API" : " DeepSeek"}
-              ，不经过知交的服务器，用的是你自己账户的额度。
+              ，不经过知交的服务器。
               {activeProvider === "custom" && "服务需支持 Chat Completions 流式回答和浏览器跨域访问（CORS）。"}
-            </p>
+            </p>}
           </div>
-        ) : null}
+        )}
       </>
     );
   }, [activeProvider, onChange, publicCode, settings]);
 
-  if (!isOpen || !settings) {
-    return null;
-  }
+  const triggerField = (
+    <label className="settings-field settings-field-wide">
+      <span>翻译触发方式</span>
+      <select
+        aria-label="Translation trigger"
+        value={settings.preferences.translationTrigger}
+        onChange={(event) =>
+          onChange({
+            ...settings,
+            preferences: {
+              ...settings.preferences,
+              translationTrigger: event.target.value as "selection" | "menu",
+            },
+          })
+        }
+      >
+        <option value="selection">选中文字 → 自动翻译（推荐）</option>
+        <option value="menu">必须右键 → 翻译（不会自动）</option>
+      </select>
+    </label>
+  );
 
   return (
-    <div className="settings-modal-backdrop">
+    <div className="settings-modal-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) requestClose();
+      }}
+    >
       <section
         className={`settings-modal ${IS_WEB_BUILD ? "is-web" : ""}`.trim()}
+        ref={dialogRef}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            requestClose();
+          }
+          if (event.key === "Tab") {
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+              "button:enabled, input:enabled, select:enabled, summary, a[href]",
+            )).filter((el) => el.getClientRects().length);
+            const first = items[0], last = items[items.length - 1];
+            if (event.shiftKey && (event.target === first || event.target === event.currentTarget)) {
+              event.preventDefault();
+              last?.focus();
+            } else if (!event.shiftKey && event.target === last) {
+              event.preventDefault();
+              first?.focus();
+            }
+          }
+        }}
         role="dialog"
         aria-modal="true"
         aria-label="连接设置"
       >
         <header className="settings-modal-header">
-          <div>
-            {IS_WEB_BUILD ? null : <p className="panel-kicker">连接</p>}
-            <h2>{IS_WEB_BUILD ? "设置" : "连接设置"}</h2>
-          </div>
-          <button type="button" className="secondary-button" onClick={onClose}>
+          <h2>设置</h2>
+          <button type="button" className="secondary-button" onClick={requestClose} disabled={isSaving}>
             关闭
           </button>
         </header>
 
-        <div className="settings-grid">
-          <label className="settings-field settings-field-wide">
-            <span>服务提供方</span>
-            <select
-              aria-label="Connection provider"
-              value={settings.activeProvider}
-              onChange={(event) =>
-                onChange({
-                  ...settings,
-                  activeProvider: event.target.value as ConnectionSettings["activeProvider"],
-                })
-              }
-            >
-              {(IS_WEB_BUILD ? WEB_PROVIDER_GROUPS : PROVIDER_GROUPS).map((group) => (
-                <optgroup key={group.label} label={group.label}>
-                  {group.options.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
-          {currentSection}
-        </div>
-
-        <div className="settings-grid settings-notes-grid">
-          <div className="settings-section-header">
-            <p className="panel-kicker">翻译触发</p>
-            <p className="settings-section-hint">
-              {IS_WEB_BUILD
-                ? "改成「右键菜单」可以避免手滑选中就发起翻译。"
-                : "选择什么动作会让 PDF 选区进入翻译。如果你主要靠右键加入笔记，建议改为「右键菜单」以避免误选触发请求。"}
-            </p>
+        <div className="settings-modal-body" inert={isSaving}>
+          <div className="settings-grid">
+            <label className="settings-field settings-field-wide">
+              <span>服务提供方</span>
+              <select
+                aria-label="Connection provider"
+                value={settings.activeProvider}
+                onChange={(event) =>
+                  onChange({
+                    ...settings,
+                    activeProvider: event.target.value as ConnectionSettings["activeProvider"],
+                  })
+                }
+              >
+                {PROVIDER_GROUPS.map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.options.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            {currentSection}
           </div>
-          <label className="settings-field settings-field-wide">
-            <span>触发方式</span>
-            <select
-              aria-label="Translation trigger"
-              value={settings.preferences.translationTrigger}
-              onChange={(event) =>
-                onChange({
-                  ...settings,
-                  preferences: {
-                    ...settings.preferences,
-                    translationTrigger: event.target.value as "selection" | "menu",
-                  },
-                })
-              }
-            >
-              <option value="selection">选中文字 → 自动翻译（推荐）</option>
-              <option value="menu">必须右键 → 翻译（不会自动）</option>
-            </select>
-          </label>
-        </div>
 
-        {IS_WEB_BUILD && (
-          <div className="settings-grid settings-notes-grid">
-            <div className="settings-section-header">
+          <details className="settings-reading">
+            <summary>更多阅读设置 <span aria-hidden="true">▸</span></summary>
+            {triggerField}
+            <div className="settings-auto-guide">
               <label className="settings-toggle">
                 <input
                   type="checkbox"
@@ -598,146 +628,145 @@ export function ConnectionSettingsModal({
                 开启后，新打开的论文加载完成时会将文件名和提取的文字发送给当前模型，并消耗额度。已有导读时优先读取缓存。
               </p>
             </div>
-          </div>
-        )}
+          </details>
 
-        {/* Annotation author is desktop-only: on the web, highlights live for
-            one session and are never written into the PDF, so a name to stamp
-            them with is noise. */}
-        {IS_WEB_BUILD ? null : (
-        <div className="settings-grid settings-notes-grid">
-          <div className="settings-section-header">
-            <p className="panel-kicker">PDF 批注</p>
-            <p className="settings-section-hint">
-              在 PDF 里高亮、写评论时使用的作者名，会显示在评论卡片上并写入 PDF 文件（WPS / Adobe 可见）。默认使用电脑用户名。
-            </p>
-          </div>
-          <label className="settings-field settings-field-wide">
-            <span>批注作者</span>
-            <input
-              aria-label="Annotation author"
-              placeholder="你的名字"
-              value={settings.annotations?.author ?? ""}
-              onChange={(event) =>
-                onChange({
-                  ...settings,
-                  annotations: {
-                    ...settings.annotations,
-                    author: event.target.value,
-                  },
-                })
-              }
-            />
-          </label>
+          {!IS_WEB_BUILD && (
+            <details className="settings-reading">
+              <summary>批注与 Obsidian 笔记 <span aria-hidden="true">▸</span></summary>
+              <div className="settings-grid settings-notes-grid">
+                <div className="settings-section-header">
+                  <p className="panel-kicker">PDF 批注</p>
+                  <p className="settings-section-hint">
+                    添加批注时使用的作者名，会显示在批注卡片上并写入 PDF 文件（WPS / Adobe 可见）。默认使用电脑用户名。
+                  </p>
+                </div>
+                <label className="settings-field settings-field-wide">
+                  <span>批注作者</span>
+                  <input
+                    aria-label="Annotation author"
+                    placeholder="你的名字"
+                    value={settings.annotations?.author ?? ""}
+                    onChange={(event) =>
+                      onChange({
+                        ...settings,
+                        annotations: {
+                          ...settings.annotations,
+                          author: event.target.value,
+                        },
+                      })
+                    }
+                  />
+                </label>
+              </div>
+              <div className="settings-grid settings-notes-grid">
+                <div className="settings-section-header">
+                  <div className="settings-section-title-row">
+                    <p className="panel-kicker">Obsidian 笔记</p>
+                    <label className="settings-toggle">
+                      <input
+                        type="checkbox"
+                        aria-label="Enable Obsidian notes"
+                        checked={settings.notes.enabled}
+                        onChange={(event) =>
+                          onChange({
+                            ...settings,
+                            notes: {
+                              ...settings.notes,
+                              enabled: event.target.checked,
+                            },
+                          })
+                        }
+                      />
+                      <span>{settings.notes.enabled ? "已启用" : "未启用"}</span>
+                    </label>
+                  </div>
+                  <p className="settings-section-hint">
+                    {settings.notes.enabled
+                      ? "在 PDF 选区上右键可将原文（可选含译文）追加到 vault 内的 markdown 文件。跨设备同步由 Obsidian 自身负责。"
+                      : "默认关闭。如需把选中的段落保存进 Obsidian vault，请勾选启用并填写下方路径。"}
+                  </p>
+                </div>
+                {settings.notes.enabled ? (
+                  <>
+                    <label className="settings-field settings-field-wide">
+                      <span>Vault 绝对路径</span>
+                      <input
+                        aria-label="Obsidian vault path"
+                        placeholder="/Users/you/Documents/ObsidianVault"
+                        value={settings.notes.vaultPath}
+                        onChange={(event) =>
+                          onChange({
+                            ...settings,
+                            notes: {
+                              ...settings.notes,
+                              vaultPath: event.target.value,
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="settings-field">
+                      <span>子目录</span>
+                      <input
+                        aria-label="Obsidian notes subdir"
+                        value={settings.notes.subdir}
+                        onChange={(event) =>
+                          onChange({
+                            ...settings,
+                            notes: {
+                              ...settings.notes,
+                              subdir: event.target.value,
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="settings-field settings-field-checkbox">
+                      <input
+                        type="checkbox"
+                        aria-label="Include timestamp"
+                        checked={settings.notes.includeTimestamp}
+                        onChange={(event) =>
+                          onChange({
+                            ...settings,
+                            notes: {
+                              ...settings.notes,
+                              includeTimestamp: event.target.checked,
+                            },
+                          })
+                        }
+                      />
+                      <span>包含时间戳</span>
+                    </label>
+                  </>
+                ) : null}
+              </div>
+            </details>
+          )}
+
+          <p className="settings-key-hint">
+            {IS_WEB_BUILD
+              ? activeProvider === "cloud"
+                ? "订阅码只存于本浏览器。选段、追问和相关对话经网关发给模型，导读还会发送文件名与提取的文字。PDF 文件留在本机。"
+                : "模型服务商会收到选段、追问及相关对话，生成导读时还会收到文件名和提取的论文文字。PDF 文件本身留在本机。"
+              : "连接设置保存在本机。翻译和追问会发送选段与相关对话，导读还会发送文件名及提取的文字给所选模型。PDF 文件留在本机。"}
+          </p>
         </div>
-        )}
-
-        {IS_WEB_BUILD ? null : (
-        <div className="settings-grid settings-notes-grid">
-          <div className="settings-section-header">
-            <div className="settings-section-title-row">
-              <p className="panel-kicker">Obsidian 笔记</p>
-              <label className="settings-toggle">
-                <input
-                  type="checkbox"
-                  aria-label="Enable Obsidian notes"
-                  checked={settings.notes.enabled}
-                  onChange={(event) =>
-                    onChange({
-                      ...settings,
-                      notes: {
-                        ...settings.notes,
-                        enabled: event.target.checked,
-                      },
-                    })
-                  }
-                />
-                <span>{settings.notes.enabled ? "已启用" : "未启用"}</span>
-              </label>
-            </div>
-            <p className="settings-section-hint">
-              {settings.notes.enabled
-                ? "在 PDF 选区上右键可将原文（可选含译文）追加到 vault 内的 markdown 文件。跨设备同步由 Obsidian 自身负责。"
-                : "默认关闭。如需把选中的段落保存进 Obsidian vault，请勾选启用并填写下方路径。"}
-            </p>
-          </div>
-          {settings.notes.enabled ? (
-            <>
-              <label className="settings-field settings-field-wide">
-                <span>Vault 绝对路径</span>
-                <input
-                  aria-label="Obsidian vault path"
-                  placeholder="/Users/you/Documents/ObsidianVault"
-                  value={settings.notes.vaultPath}
-                  onChange={(event) =>
-                    onChange({
-                      ...settings,
-                      notes: {
-                        ...settings.notes,
-                        vaultPath: event.target.value,
-                      },
-                    })
-                  }
-                />
-              </label>
-              <label className="settings-field">
-                <span>子目录</span>
-                <input
-                  aria-label="Obsidian notes subdir"
-                  value={settings.notes.subdir}
-                  onChange={(event) =>
-                    onChange({
-                      ...settings,
-                      notes: {
-                        ...settings.notes,
-                        subdir: event.target.value,
-                      },
-                    })
-                  }
-                />
-              </label>
-              <label className="settings-field settings-field-checkbox">
-                <input
-                  type="checkbox"
-                  aria-label="Include timestamp"
-                  checked={settings.notes.includeTimestamp}
-                  onChange={(event) =>
-                    onChange({
-                      ...settings,
-                      notes: {
-                        ...settings.notes,
-                        includeTimestamp: event.target.checked,
-                      },
-                    })
-                  }
-                />
-                <span>包含时间戳</span>
-              </label>
-            </>
-          ) : null}
-        </div>
-        )}
-
-        <p className="settings-key-hint">
-          {IS_WEB_BUILD
-            ? activeProvider === "cloud"
-              ? "订阅码只存在这个浏览器里。经网关向模型发送选段、追问及相关对话，生成导读时还会发送文件名和提取的论文文字。PDF 文件本身留在本机。"
-              : "模型服务商会收到选段、追问及相关对话，生成导读时还会收到文件名和提取的论文文字。PDF 文件本身留在本机。"
-            : activeProvider === "cloud"
-              ? "订阅码仅保存在本机的用户配置目录。使用知交订阅时，选中的段落会发送到知交订阅服务器以调用模型；PDF 文件本身始终留在本地。"
-              : "API key 与 Obsidian vault 路径仅保存在本机的用户配置目录，不会随项目同步、不会上传到任何服务器。"}
-        </p>
-
         <footer className="settings-modal-footer">
-          <div className="settings-test-result" aria-live="polite">
-            {testResult}
+          <div className="settings-test-result" role="status">
+            {closeRequested && incomplete ? "配置还没填完，请补充后保存，或放弃修改。" : testResult}
           </div>
           <div className="settings-actions">
+            {changed && closeRequested && (
+              <button type="button" className="link-action settings-discard" disabled={isSaving} onClick={onClose}>
+                放弃修改
+              </button>
+            )}
             <button type="button" className="secondary-button" onClick={onTest} disabled={isTesting || isSaving}>
               {isTesting ? "测试中…" : "测试连接"}
             </button>
             <button type="button" className="primary-button" onClick={onSave} disabled={isSaving}>
-              {isSaving ? "保存中…" : "保存设置"}
+              {isSaving ? "保存中…" : "保存并关闭"}
             </button>
           </div>
         </footer>

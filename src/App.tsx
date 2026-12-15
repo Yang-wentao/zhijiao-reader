@@ -69,7 +69,7 @@ const DEFAULT_CONFIG: AppConfig = {
   hasApiKey: false,
   isReady: false,
   provider: "cloud",
-  providerOptions: ["cloud", "deepseek", "sjtu", "openai", "custom", "codex"],
+  providerOptions: ["cloud", "sjtu", "deepseek", "custom", "openai", "codex"],
   canSwitchProviders: false,
   model: "gpt-4o",
   modelOptions: ["gpt-4o"],
@@ -77,7 +77,7 @@ const DEFAULT_CONFIG: AppConfig = {
   reasoningEffort: null,
   reasoningEffortOptions: [],
   canSwitchReasoningEffort: false,
-  questionActionLabel: "Ask ZhiJiao",
+  questionActionLabel: "知交追问",
   maxSelectionChars: 8000,
   setupRequired: false,
   connectionLabel: "Not connected",
@@ -104,9 +104,12 @@ type ContextMenuState = {
 
 export default function App() {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
+  const configRef = useRef(config);
+  useEffect(() => { configRef.current = config; }, [config]);
   const [configError, setConfigError] = useState<string | null>(null);
   const [connectionSettings, setConnectionSettings] = useState<ConnectionSettings | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const connectionTestId = useRef(0);
   const [isTestingConnection, setIsTestingConnection] = useState(false);
   const [isSavingConnection, setIsSavingConnection] = useState(false);
   const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
@@ -124,7 +127,7 @@ export default function App() {
   const [demoError, setDemoError] = useState("");
   const [guides, setGuides] = useState<Record<string, PaperGuide>>({});
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
-  const [ratio, setRatio] = useState(0.68);
+  const [ratio, setRatio] = useState(0.62);
   const [toast, setToast] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [pendingAppends, setPendingAppends] = useState<PendingNoteAppend[]>([]);
@@ -135,7 +138,7 @@ export default function App() {
   const [redoStack, setRedoStack] = useState<{ tabId: string; highlight: PdfHighlight }[]>([]);
   // The highlight whose comment card is currently open in edit mode (textarea
   // focused). null = no card being edited. Lives here, not in PdfPane, so the
-  // right-click "添加评论" action can open a card straight into edit mode.
+  // right-click "添加批注" action can open a card straight into edit mode.
   const [editingHighlightId, setEditingHighlightId] = useState<string | null>(null);
   // Position + target of the right-click menu shown on an existing highlight.
   const [highlightMenu, setHighlightMenu] = useState<
@@ -315,7 +318,7 @@ export default function App() {
 
   async function runGuide(tab: PdfTab, force: boolean, signal: AbortSignal, preview: boolean) {
     const tabId = tab.id;
-    const settings = loadWebSettings();
+    const settings = IS_WEB_BUILD ? loadWebSettings() : undefined;
     setGuides((current) => ({
       ...current,
       [tabId]: {
@@ -436,9 +439,9 @@ export default function App() {
     setDemoLoading(true);
     setDemoError("");
     try {
-      const demoConfig = await prepareDemoConnection();
+      const demoConfig = IS_WEB_BUILD ? await prepareDemoConnection() : config;
       if (request.signal.aborted) return;
-      if (demoConfig) setConfig(demoConfig);
+      if (IS_WEB_BUILD && demoConfig) setConfig(demoConfig);
       const response = await fetch("/deepseek-v4-report.pdf", {
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(120000)]),
       });
@@ -471,7 +474,7 @@ export default function App() {
       fileUrl: URL.createObjectURL(file),
       filePath,
       cards: [],
-      assistantPage: IS_WEB_BUILD ? "guide" : "reading",
+      assistantPage: "guide",
       lastPageIndex: 0,
       lastScrollTop: 0,
       highlights: [],
@@ -480,12 +483,13 @@ export default function App() {
     panelScroll.current.set(nextTab.id, { guide: 0, reading: 0 });
     setTabs((current) => [...current, nextTab]);
     setActiveTabId(nextTab.id);
-    if (IS_WEB_BUILD) {
-      if (!demo && !config.isReady) {
-        void openSettingsModal(true);
-      } else if (demo || loadWebSettings().autoGuide) {
-        void generateGuide(nextTab, false, demo === "preview");
-      }
+    const currentConfig = configRef.current;
+    if (demo) {
+      void generateGuide(nextTab, false, demo === "preview");
+    } else if (!currentConfig.isReady) {
+      if (IS_WEB_BUILD) void openSettingsModal(true);
+    } else if (IS_WEB_BUILD ? loadWebSettings().autoGuide : currentConfig.autoGuide) {
+      void generateGuide(nextTab);
     }
 
     // Load highlight annotations already in the file (incl. ones made by WPS
@@ -604,7 +608,7 @@ export default function App() {
     if (!activeTabId) {
       return;
     }
-    if (IS_WEB_BUILD && !config.isReady) return openSettingsModal(true);
+    if (!config.isReady) return openSettingsModal(true);
     const card = createSelectionCardForTab(activeTabId, text, pageNumber, scripts);
     await runTranslation(card, activeTabId);
   }
@@ -666,18 +670,27 @@ export default function App() {
     setToast("这张卡片还没有可重试的内容。");
   }
 
+  // A late test result must not describe a different provider or a new dialog.
+  function resetConnectionTest() {
+    connectionTestId.current++;
+    setIsTestingConnection(false);
+    setConnectionNotice(null);
+  }
+
   async function handleConnectionTest() {
     if (!connectionSettings) {
       return;
     }
+    const id = ++connectionTestId.current;
+    setConnectionNotice(null);
     setIsTestingConnection(true);
     try {
       const result = await testConnectionSettings(connectionSettings);
-      setConnectionNotice(result.message);
+      if (id === connectionTestId.current) setConnectionNotice(result.message);
     } catch (error) {
-      setConnectionNotice(error instanceof Error ? error.message : "连接测试失败。");
+      if (id === connectionTestId.current) setConnectionNotice(error instanceof Error ? error.message : "连接测试失败。");
     } finally {
-      setIsTestingConnection(false);
+      if (id === connectionTestId.current) setIsTestingConnection(false);
     }
   }
 
@@ -685,6 +698,7 @@ export default function App() {
     if (!connectionSettings) {
       return;
     }
+    resetConnectionTest();
     setIsSavingConnection(true);
     try {
       const nextConfig = await saveConnectionSettings(connectionSettings);
@@ -776,7 +790,7 @@ export default function App() {
     if (!contextMenu) {
       return;
     }
-    if (IS_WEB_BUILD && !config.isReady) return void openSettingsModal(true);
+    if (!config.isReady) return void openSettingsModal(true);
     const card = createSelectionCardForTab(
       contextMenu.tabId,
       contextMenu.selection.text,
@@ -830,7 +844,7 @@ export default function App() {
     addHighlightToTab(tabId, buildHighlight(colorHex, selection, ""));
   }
 
-  // Right-click "添加评论": create a highlight (default yellow) and open its
+  // Right-click "添加批注": create a highlight (default yellow) and open its
   // comment card straight into edit mode so the user can type immediately.
   function handleMenuComment() {
     if (!contextMenu) {
@@ -881,7 +895,7 @@ export default function App() {
     setEditingHighlightId((current) => (current === highlightId ? null : current));
   }
 
-  // Right-click on a highlight opens a menu (取消高亮 / 写批注).
+  // Right-click on a highlight opens a menu (取消高亮 / 编辑批注).
   function handleHighlightContextMenu(highlightId: string, x: number, y: number) {
     setHighlightMenu({ highlightId, x, y });
   }
@@ -906,7 +920,7 @@ export default function App() {
     setUndoStack((current) => current.filter((entry) => entry.highlight.id !== highlightId));
     setRedoStack((current) => current.filter((entry) => entry.highlight.id !== highlightId));
     setEditingHighlightId((current) => (current === highlightId ? null : current));
-    setToast("已取消高亮（保存后写入文件）");
+    setToast(IS_WEB_BUILD ? "已取消高亮" : "已取消高亮（保存后写入文件）");
   }
 
   // Undo the most recent highlight in the ACTIVE tab — purely an in-memory
@@ -940,7 +954,7 @@ export default function App() {
     );
     setUndoStack((current) => current.filter((_, i) => i !== index));
     setRedoStack((current) => [...current, entry]);
-    setToast("已撤销高亮（保存后写入文件）");
+    setToast(IS_WEB_BUILD ? "已撤销高亮" : "已撤销高亮（保存后写入文件）");
   }
 
   // Redo: re-apply the most recently undone highlight in the active tab.
@@ -968,7 +982,7 @@ export default function App() {
     );
     setRedoStack((current) => current.filter((_, i) => i !== index));
     setUndoStack((current) => [...current, entry]);
-    setToast("已重做高亮（保存后写入文件）");
+    setToast(IS_WEB_BUILD ? "已重做高亮" : "已重做高亮（保存后写入文件）");
   }
 
   // Save: write the active tab's managed highlights into the PDF file. This
@@ -985,7 +999,7 @@ export default function App() {
     if (!tab.filePath) {
       setToast(
         IS_WEB_BUILD
-          ? "划线仅在本次阅读中有效，尚未写入原文件。"
+          ? "网页版的高亮与批注仅在本次阅读中保留，未写入原文件。"
           : "无法获取 PDF 文件路径，无法保存高亮（请确认在桌面端打开）",
       );
       return;
@@ -1163,6 +1177,7 @@ export default function App() {
               highlights: tab.highlights,
             }))}
             activeTabId={activeTabId}
+            translationTrigger={config.translationTrigger}
             canUndo={undoStack.some((entry) => entry.tabId === activeTabId)}
             canSave={activeTab?.highlightsDirty ?? false}
             onUndo={handleUndo}
@@ -1206,8 +1221,7 @@ export default function App() {
             onRetry={handleRetry}
             onNotice={setToast}
             guide={activeGuide}
-            // 论文导读卡 is web-only for now (desktop providers have no guide route yet).
-            canGenerateGuide={IS_WEB_BUILD && activeTab != null}
+            canGenerateGuide={activeTab != null}
             onGenerateGuide={() => {
               if (!config.isReady) void openSettingsModal(true);
               else if (activeTab) void generateGuide(activeTab, activeGuide != null);
@@ -1226,8 +1240,14 @@ export default function App() {
         isSaving={isSavingConnection}
         isTesting={isTestingConnection}
         testResult={connectionNotice}
-        onClose={() => setIsSettingsOpen(false)}
-        onChange={setConnectionSettings}
+        onClose={() => {
+          resetConnectionTest();
+          setIsSettingsOpen(false);
+        }}
+        onChange={(next) => {
+          resetConnectionTest();
+          setConnectionSettings(next);
+        }}
         onSave={() => void handleConnectionSave()}
         onTest={() => void handleConnectionTest()}
       />
@@ -1248,6 +1268,7 @@ export default function App() {
           x={highlightMenu.x}
           y={highlightMenu.y}
           onClose={() => setHighlightMenu(null)}
+          hasComment={!!activeTab?.highlights.find((item) => item.id === highlightMenu.highlightId)?.comment.trim()}
           onComment={() => setEditingHighlightId(highlightMenu.highlightId)}
           onRemove={() => handleRemoveHighlight(highlightMenu.highlightId)}
         />

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SpecialZoomLevel, Worker, Viewer, type Plugin, type RenderPageProps } from "@react-pdf-viewer/core";
-import { searchPlugin } from "@react-pdf-viewer/search";
+import { searchPlugin, SearchIcon } from "@react-pdf-viewer/search";
+import { PdfSearch } from "./PdfSearch";
 import "@react-pdf-viewer/core/lib/styles/index.css";
 import "@react-pdf-viewer/search/lib/styles/index.css";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.js?url";
@@ -16,6 +17,7 @@ type PdfPaneProps = {
   activeTabId: string | null;
   // Whether the active tab has an undoable highlight / unsaved highlight
   // changes — drives the undo / save buttons in the toolbar.
+  translationTrigger?: "selection" | "menu";
   canUndo: boolean;
   canSave: boolean;
   onUndo: () => void;
@@ -29,7 +31,7 @@ type PdfPaneProps = {
   onStopEditComment: () => void;
   onCommentChange: (highlightId: string, comment: string) => void;
   onCommentDelete: (highlightId: string) => void;
-  // Right-click on an existing highlight → menu (取消高亮 / 写批注).
+  // Right-click on an existing highlight → menu (取消高亮 / 编辑批注).
   onHighlightContextMenu: (highlightId: string, x: number, y: number) => void;
   onFileSelected: (file: File) => void;
   onStartDemo?: () => void;
@@ -43,11 +45,10 @@ type PdfPaneProps = {
   onTabScrollTopChange?: (tabId: string, scrollTop: number) => void;
 };
 
-type SearchPluginInstance = ReturnType<typeof searchPlugin>;
-
 export function PdfPane({
   tabs,
   activeTabId,
+  translationTrigger = "selection",
   canUndo,
   canSave,
   onUndo,
@@ -74,15 +75,33 @@ export function PdfPane({
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const dragDepthRef = useRef(0);
 
-  // ONE search plugin shared across every Viewer. Why not per-tab? Because
-  // `searchPlugin()` internally calls React hooks (useMemo, useState, etc.),
-  // so it must be invoked at component top level — unconditionally and once
-  // per render — to satisfy the Rules of Hooks. Calling it inside a useMemo
-  // or a Map.get-or-create helper makes the hook count vary between renders
-  // and crashes the whole tree (white screen) the first time a tab is
-  // opened. Only one Viewer is visible at any time, so a shared plugin
-  // operates on the active Viewer in practice.
-  const searchPluginInstance = searchPlugin();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const findButton = useRef<HTMLButtonElement>(null);
+
+  function closeSearch() {
+    setSearchOpen(false);
+    findButton.current?.focus({ preventScroll: true });
+  }
+
+  useEffect(() => { setSearchOpen(false); }, [activeTabId, zoomLevel]);
+  useEffect(() => {
+    if (!activeTabId) return;
+    function handleShortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || document.querySelector('[aria-modal="true"]')) return;
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setSearchOpen(true);
+        const input = findButton.current?.closest(".pdf-shell")?.querySelector<HTMLInputElement>(".pdf-search-input");
+        input?.focus();
+        input?.select();
+      } else if (searchOpen && event.key === "Escape") {
+        event.preventDefault();
+        closeSearch();
+      }
+    }
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [activeTabId, searchOpen]);
 
   function ingestPdfFiles(fileList: FileList | File[] | null | undefined) {
     if (!fileList) {
@@ -185,7 +204,7 @@ export function PdfPane({
               type="button"
               className={`icon-button highlight-save-button ${canSave ? "is-dirty" : ""}`.trim()}
               aria-label="保存高亮到 PDF"
-              title="保存高亮到 PDF 文件（⌘S）"
+              title={IS_WEB_BUILD ? "高亮与批注仅在本次阅读中保留" : "保存高亮到 PDF 文件（⌘S）"}
               disabled={!canSave}
               onClick={onSaveHighlights}
             >
@@ -220,9 +239,20 @@ export function PdfPane({
               A+
             </button>
           </div>
-          {activeTabId ? <searchPluginInstance.ShowSearchPopover /> : null}
+          {activeTabId && (
+            <button type="button" className="icon-button pdf-search-trigger" ref={findButton}
+              title="搜索 PDF（⌘/Ctrl + F）" aria-label="搜索 PDF" aria-expanded={searchOpen}
+              onClick={() => setSearchOpen((open) => !open)}>
+              <SearchIcon />
+            </button>
+          )}
         </div>
       </div>
+      {activeTabId && (
+        <p className="pdf-reading-hint">
+          {translationTrigger === "menu" ? "选中文字后右键翻译 · 也可高亮与写批注" : "划词自动翻译 · 右键选中文本可高亮与写批注"}
+        </p>
+      )}
       <div className="pdf-viewer-area">
         {tabs.length === 0 ? (
           <div className={`pdf-dropzone ${isDraggingFile ? "active" : ""}`}>
@@ -244,12 +274,12 @@ export function PdfPane({
                 />
                 <span>选择 PDF 文件</span>
               </label>
-              {IS_WEB_BUILD ? (
+              {onStartDemo ? (
                 <div className="pdf-dropzone-sample">
                   <button type="button" className="primary-button" disabled={demoLoading} onClick={onStartDemo}>
                     {demoLoading ? "正在打开示例论文…" : "一键体验 · 试读示例并生成导读"}
                   </button>
-                  <p>打开 DeepSeek V4 技术报告。优先使用已有配置，未配置时领取公开体验码。</p>
+                  <p>打开 DeepSeek V4 技术报告。{IS_WEB_BUILD ? "优先使用已有配置，未配置时领取公开体验码。" : "已连接时生成导读，未连接时可离线试读示例导读。"}</p>
                   {demoError && <p role="alert" className="pdf-dropzone-sample-error">{demoError}</p>}
                 </div>
               ) : null}
@@ -269,7 +299,8 @@ export function PdfPane({
                 initialPageIndex={tab.lastPageIndex ?? 0}
                 initialScrollTop={tab.lastScrollTop ?? 0}
                 zoomLevel={zoomLevel}
-                searchPluginInstance={searchPluginInstance}
+                searchOpen={searchOpen && tab.id === activeTabId}
+                onCloseSearch={closeSearch}
                 highlights={tab.highlights ?? []}
                 editingHighlightId={editingHighlightId}
                 commentAuthor={commentAuthor}
@@ -298,7 +329,8 @@ type PdfTabViewerProps = {
   initialPageIndex: number;
   initialScrollTop: number;
   zoomLevel: number | SpecialZoomLevel;
-  searchPluginInstance: SearchPluginInstance;
+  searchOpen: boolean;
+  onCloseSearch: () => void;
   highlights: PdfHighlight[];
   editingHighlightId: string | null;
   commentAuthor: string;
@@ -320,7 +352,8 @@ function PdfTabViewer({
   initialPageIndex,
   initialScrollTop,
   zoomLevel,
-  searchPluginInstance,
+  searchOpen,
+  onCloseSearch,
   highlights,
   editingHighlightId,
   commentAuthor,
@@ -334,6 +367,9 @@ function PdfTabViewer({
   onSelectionCaptured,
   onContextSelection,
 }: PdfTabViewerProps) {
+  // One unconditional, top-level hook in each keyed viewer. A shared store
+  // could search the last loaded PDF when switching back to an earlier tab.
+  const searchPluginInstance = searchPlugin({ enableShortcuts: false });
   const containerRef = useRef<HTMLDivElement | null>(null);
   const isViewerSettledRef = useRef(false);
   const lastTranslatedTextRef = useRef("");
@@ -489,7 +525,11 @@ function PdfTabViewer({
     if (!container) return;
 
     const handleMouseUp = (event: MouseEvent) => {
-      if (event.button === 2) return;
+      // A menu click may leave the previous browser selection intact.
+      // Only a mouseup in the document should submit a fresh translation.
+      if (event.button === 2 || !(event.target instanceof Element) ||
+          !container.contains(event.target) ||
+          event.target.closest(".pdf-search, .zhijiao-comment-gutter, .zhijiao-highlight-rect")) return;
       window.setTimeout(() => {
         const selection = window.getSelection();
         if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
@@ -512,7 +552,7 @@ function PdfTabViewer({
 
     const handleContextMenu = (event: MouseEvent) => {
       // Right-click directly on an existing highlight → its own menu
-      // (取消高亮 / 写批注), regardless of any text selection.
+      // (取消高亮 / 编辑批注), regardless of any text selection.
       const highlightEl = (event.target as HTMLElement | null)?.closest<HTMLElement>(
         ".zhijiao-highlight-rect",
       );
@@ -607,9 +647,9 @@ function PdfTabViewer({
                       backgroundColor: highlight.color,
                     }}
                     // Click a highlight to add / edit its comment;
-                    // right-click for the 取消高亮 / 写批注 menu.
+                    // right-click for the 取消高亮 / 编辑批注 menu.
                     onClick={() => onStartEditComment(highlight.id)}
-                    title="点击编辑评论 · 右键更多操作"
+                    title={highlight.comment.trim() ? "编辑批注 · 右键更多操作" : "添加批注 · 右键更多操作"}
                   />
                 ))}
               </div>
@@ -660,6 +700,7 @@ function PdfTabViewer({
         }}
         plugins={[searchPluginInstance, paperPlugin]}
       />
+      {searchOpen && <PdfSearch plugin={searchPluginInstance} onClose={onCloseSearch} />}
       {isActive ? (
         <CommentGutter
           containerRef={containerRef}
@@ -903,8 +944,8 @@ function CommentGutter({
               <button
                 type="button"
                 className="zhijiao-comment-close"
-                aria-label="删除评论"
-                title="删除评论"
+                aria-label="删除批注"
+                title="删除批注"
                 onClick={() => onCommentDelete(highlight.id)}
               >
                 ×
@@ -956,7 +997,7 @@ function CommentEditArea({
       className="zhijiao-comment-input"
       autoFocus
       value={value}
-      placeholder="输入评论…"
+      placeholder="输入批注…"
       onChange={(event) => onChange(event.target.value)}
       onBlur={onBlur}
     />

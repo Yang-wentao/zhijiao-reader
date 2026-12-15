@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import type { ResponseStreamEvent } from "openai/resources/responses/responses";
 import type { ReasoningEffort } from "../config.js";
-import { buildAskMessages, buildTranslationMessages } from "../prompts.js";
+import { buildAskMessages, buildGuideMessages, buildTranslationMessages } from "../prompts.js";
 import { openAIModelSupportsReasoning } from "../runtimeConfig.js";
 import type { AIProvider, AskInput, ChatMessage, TranslationInput } from "./types.js";
 
@@ -21,6 +21,10 @@ export class OpenAIProvider implements AIProvider {
     this.client = new OpenAI({ apiKey: options.apiKey, baseURL: options.baseURL, timeout: 45_000 });
     this.model = options.model;
     this.reasoningEffort = options.reasoningEffort ?? "medium";
+  }
+
+  async streamGuide(paperText: string): Promise<AsyncIterable<string>> {
+    return this.streamMessages(buildGuideMessages(paperText), 0.3);
   }
 
   async streamTranslation(input: TranslationInput): Promise<AsyncIterable<string>> {

@@ -18,11 +18,10 @@ const MAX_GUIDE_CHARS = 80000;
 const HEARTBEAT_MS = 10_000;
 const SWEEP_INTERVAL_MS = 5 * 60_000;
 
-// Desktop installer downloads. `/latest/download/` always resolves to the
-// newest published release, but the file names carry the version — so bump
-// RELEASE_VERSION together with package.json when cutting a release.
-const RELEASE_VERSION = "1.1.3";
-const RELEASE_BASE = "https://github.com/Yang-wentao/zhijiao-reader/releases/latest/download";
+// Pin the release tag as well as the file names. A later release may have
+// started uploading before all of its desktop builds are ready.
+const RELEASE_VERSION = "1.2.0";
+const RELEASE_BASE = "https://github.com/Yang-wentao/zhijiao-reader/releases/download/v" + RELEASE_VERSION;
 export const DOWNLOADS = {
   "mac-arm64": `ZhijiaoReader-${RELEASE_VERSION}-arm64.dmg`,
   "mac-x64": `ZhijiaoReader-${RELEASE_VERSION}-x64.dmg`,

@@ -35,6 +35,10 @@ export class CloudProvider implements AIProvider {
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
   }
 
+  async streamGuide(paperText: string): Promise<AsyncIterable<string>> {
+    return this.streamFromGateway("/v1/guide/stream", { paperText });
+  }
+
   async streamTranslation(input: TranslationInput): Promise<AsyncIterable<string>> {
     return this.streamFromGateway("/v1/translate/stream", {
       selectionText: input.selectionText,

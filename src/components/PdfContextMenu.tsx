@@ -97,7 +97,7 @@ export function PdfContextMenu({
               onClose();
             }}
           >
-            添加评论
+            添加批注
           </button>
         </>
       ) : null}
@@ -122,6 +122,7 @@ export function PdfContextMenu({
 }
 
 export type HighlightContextMenuProps = {
+  hasComment: boolean;
   x: number;
   y: number;
   onClose: () => void;
@@ -133,6 +134,7 @@ export type HighlightContextMenuProps = {
 
 /** Menu shown when the user right-clicks an existing highlight. */
 export function HighlightContextMenu({
+  hasComment,
   x,
   y,
   onClose,
@@ -188,7 +190,7 @@ export function HighlightContextMenu({
           onClose();
         }}
       >
-        写批注
+        {hasComment ? "编辑批注" : "添加批注"}
       </button>
     </div>
   );

@@ -1,4 +1,4 @@
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { configDefaults, defineConfig, type Plugin } from "vitest/config";
@@ -38,7 +38,17 @@ export default defineConfig(({ mode }) => {
     ? { "/v1": { target: "https://api.zhijiao-reader.com", changeOrigin: true } }
     : { "/api": { target: "http://localhost:8787", changeOrigin: true } };
   return {
-    plugins: isWeb ? [react(), serveSamplePdf] : [react()],
+    plugins: [
+      react(), serveSamplePdf,
+      ...isWeb ? [] : [{
+        name: "bundle-sample-pdf",
+        apply: "build",
+        generateBundle() {
+          const fileName = SAMPLE_PDF.slice(1);
+          this.emitFile({ type: "asset", fileName, source: readFileSync(join(ROOT, "site", fileName)) });
+        },
+      } satisfies Plugin],
+    ],
     base: isWeb ? "/app/" : "/",
     build: isWeb ? { outDir: "site/app", emptyOutDir: true } : {},
     server: {

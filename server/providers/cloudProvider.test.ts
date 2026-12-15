@@ -34,6 +34,17 @@ async function collect(iterable: AsyncIterable<string>): Promise<string> {
 }
 
 describe("CloudProvider", () => {
+  it("sends paper guides to the dedicated subscription endpoint", async () => {
+    let requested = "";
+    const baseUrl = await startGateway((path, res) => {
+      requested = path;
+      writeSse(res, ['event: delta\ndata: {"text":"导读"}\n\n', 'event: done\ndata: {}\n\n']);
+    });
+    const provider = new CloudProvider({ activationCode: "ZJ-TEST", baseUrl });
+    expect(await collect(await provider.streamGuide("<<第 1 页>> Abstract"))).toBe("导读");
+    expect(requested).toBe("/v1/guide/stream");
+  });
+
   it("streams delta events from the gateway as plain text", async () => {
     const baseUrl = await startGateway((_path, res) =>
       writeSse(res, [

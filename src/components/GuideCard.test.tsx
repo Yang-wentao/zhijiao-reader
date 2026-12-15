@@ -72,6 +72,48 @@ describe("AssistantPanel reading tabs", () => {
     onNotice: vi.fn(),
   };
 
+  it("upgrades only the old default pair once and respects later custom choices", () => {
+    const fontKey = "zhijiao-right-font-level";
+    const lineKey = "zhijiao-right-line-level";
+    const values = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    });
+    const check = (font: string, line: string) => {
+      const view = render(<AssistantPanel {...baseProps} />);
+      fireEvent.click(screen.getByLabelText("调整字号与行距"));
+      expect(screen.getByText(font)).toBeVisible();
+      expect(screen.getByText(line)).toBeVisible();
+      return view;
+    };
+    try {
+      check("16px", "1.60").unmount();
+      values.clear();
+      localStorage.setItem(fontKey, "3");
+      localStorage.setItem(lineKey, "3");
+      const upgraded = check("16px", "1.60");
+      fireEvent.click(screen.getByLabelText("减小字号"));
+      fireEvent.click(screen.getByLabelText("减小行距"));
+      upgraded.unmount();
+      check("15px", "1.50").unmount();
+      values.clear();
+      localStorage.setItem(fontKey, "3");
+      localStorage.setItem(lineKey, "6");
+      check("15px", "1.80");
+      fireEvent.click(screen.getByLabelText("重置字号"));
+      fireEvent.click(screen.getByLabelText("重置行距"));
+      expect(screen.getByText("16px")).toBeVisible();
+      expect(screen.getByText("1.60")).toBeVisible();
+      // Another open window has since changed the user's line spacing.
+      values.set(lineKey, "5");
+      fireEvent.click(screen.getByLabelText("增大字号"));
+      expect(values.get(lineKey)).toBe("5");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows 生成论文导读卡 when a PDF is open and calls back on click", () => {
     const onGenerateGuide = vi.fn();
     render(<AssistantPanel {...baseProps} canGenerateGuide onGenerateGuide={onGenerateGuide} />);

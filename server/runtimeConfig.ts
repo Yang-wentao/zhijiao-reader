@@ -63,6 +63,7 @@ export type ConnectionSettings = {
      *               API call.
      */
     translationTrigger: "selection" | "menu";
+    autoGuide?: boolean;
   };
   annotations: {
     /**
@@ -113,7 +114,7 @@ const DEFAULT_CONNECTION_FILE = process.env.ZHIJIAO_USER_DATA
   : join(process.cwd(), "config", "providers.local.json");
 
 export function buildDefaultConnectionSettings(env: NodeJS.ProcessEnv): ConnectionSettings {
-  const activeProvider = normalizeProvider(env.AI_PROVIDER);
+  const activeProvider = normalizeProvider(env.AI_PROVIDER || (env.OPENAI_API_KEY ? "openai" : "cloud"));
   return {
     activeProvider,
     cloud: {
@@ -155,6 +156,7 @@ export function buildDefaultConnectionSettings(env: NodeJS.ProcessEnv): Connecti
       includeTimestamp: env.OBSIDIAN_INCLUDE_TIMESTAMP === "false" ? false : true,
     },
     preferences: {
+      autoGuide: false,
       translationTrigger: env.ZHIJIAO_TRANSLATION_TRIGGER === "menu" ? "menu" : "selection",
     },
     annotations: {
@@ -228,6 +230,7 @@ export function mergeConnectionSettings(
           : defaults.notes.includeTimestamp,
     },
     preferences: {
+      autoGuide: overrides?.preferences?.autoGuide === true,
       translationTrigger:
         overrides?.preferences?.translationTrigger === "menu" ||
         overrides?.preferences?.translationTrigger === "selection"

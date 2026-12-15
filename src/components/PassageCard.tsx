@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -47,6 +47,49 @@ function renderSelection({ selectionText, scripts }: PassageCard) {
   }
   parts.push(selectionText.slice(offset));
   return parts;
+}
+
+function SelectionPreview({ card }: { card: PassageCard }) {
+  const id = useId();
+  const preview = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+
+  useLayoutEffect(() => {
+    const node = preview.current;
+    if (!node || expanded) return;
+    // Measure the rendered lines, including super/subscripts, at the current
+    // split width. Hidden reading tabs have no usable measurements.
+    const measure = () => {
+      if (node.clientHeight) setHasMore(node.scrollHeight > node.clientHeight + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [expanded, card.selectionText, card.scripts]);
+
+  return (
+    <div className="selection-block">
+      <p id={id} ref={preview} className={`card-selection card-selection-preview${expanded ? " expanded" : ""}`}>
+        {renderSelection(card)}
+      </p>
+      {hasMore && (
+        <button
+          type="button"
+          className="link-action selection-toggle"
+          aria-expanded={expanded}
+          aria-controls={id}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? "收起原文" : "展开原文"}
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function PassageCard({
@@ -132,8 +175,7 @@ export function PassageCard({
       <header className="card-header">
         <div className="card-header-meta">
           <div className="card-eyebrow">
-            <span>{card.mode === "translate" ? "译文" : questionActionLabel}</span>
-            <span>{card.pageNumber ? `第 ${card.pageNumber} 页` : "未识别页码"}</span>
+            <span>{card.mode === "translate" ? "译文" : questionActionLabel} · {card.pageNumber ? `第 ${card.pageNumber} 页` : "未识别页码"}</span>
           </div>
           {!card.collapsed ? (
             <div className="card-inline-actions">
@@ -176,14 +218,16 @@ export function PassageCard({
             ×
           </button>
         </div>
-        <p className="card-selection card-selection-preview">{renderSelection(card)}</p>
+        <SelectionPreview card={card} />
       </header>
       {!card.collapsed ? (
         <>
           <div className="message-list">
-            {card.messages.map((message) => (
+            {card.messages.map((message, index) => (
               <div key={message.id} className={`message-bubble message-${message.role}`}>
-                <span className="message-role">{message.role === "user" ? "你的提问" : assistantLabel}</span>
+                <span className="message-role">
+                  {message.role === "user" ? "你的提问" : index === 0 ? "译文" : "回答"}
+                </span>
                 <div className="message-content">{renderRichContent(message.content)}</div>
                 {message.timing ? <p className="message-timing">{formatTiming(message.timing)}</p> : null}
               </div>
@@ -223,7 +267,7 @@ export function PassageCard({
             onSubmit={(event) => {
               event.preventDefault();
               const nextQuestion = draftQuestion.trim();
-              if (!nextQuestion) {
+              if (!nextQuestion || isBusy) {
                 return;
               }
               onAsk(card.id, nextQuestion);
@@ -233,12 +277,22 @@ export function PassageCard({
             <textarea
               value={draftQuestion}
               onChange={(event) => setDraftQuestion(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing ||
+                    event.nativeEvent.keyCode === 229) return;
+                event.preventDefault();
+                if (!event.repeat && !isBusy) event.currentTarget.form?.requestSubmit();
+              }}
+              aria-label="继续追问这段内容"
               placeholder="继续追问这段内容…"
               rows={3}
             />
-            <button type="submit" className="primary-button">
-              提问
-            </button>
+            <div className="card-send-row">
+              <span>Enter 发送 · Shift + Enter 换行</span>
+              <button type="submit" className="primary-button" disabled={isBusy || !draftQuestion.trim()}>
+                提问
+              </button>
+            </div>
           </form>
         </>
       ) : null}

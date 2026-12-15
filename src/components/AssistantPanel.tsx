@@ -38,10 +38,11 @@ type AssistantPanelProps = {
 // rather than raw px so future tweaks to the visual scale only touch this file.
 const FONT_SIZE_LEVELS = [12, 13, 14, 15, 16, 17, 18, 20] as const;
 const LINE_HEIGHT_LEVELS = [1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1] as const;
-const DEFAULT_FONT_LEVEL = 3; // → 15px
-const DEFAULT_LINE_LEVEL = 3; // → 1.5
+const DEFAULT_FONT_LEVEL = 4; // 16px
+const DEFAULT_LINE_LEVEL = 4; // 1.6
 const FONT_LEVEL_STORAGE_KEY = "zhijiao-right-font-level";
 const LINE_LEVEL_STORAGE_KEY = "zhijiao-right-line-level";
+const TYPOGRAPHY_VERSION_KEY = "zhijiao-right-typography-version";
 const SCROLL_TOP_THRESHOLD = 200;
 
 export function AssistantPanel({
@@ -89,14 +90,10 @@ export function AssistantPanel({
   const [isTypoOpen, setIsTypoOpen] = useState(false);
   const typoRef = useRef<HTMLDivElement | null>(null);
 
-  // Persist both knobs separately so the user can dial each one to whatever
-  // value works best on their screen and have it survive restarts.
-  useEffect(() => {
-    safeLocalStorage()?.setItem(FONT_LEVEL_STORAGE_KEY, String(fontLevel));
-  }, [fontLevel]);
-  useEffect(() => {
-    safeLocalStorage()?.setItem(LINE_LEVEL_STORAGE_KEY, String(lineLevel));
-  }, [lineLevel]);
+  // Store each choice independently of changes made in other windows.
+  useEffect(() => persistPreference(FONT_LEVEL_STORAGE_KEY, String(fontLevel)), [fontLevel]);
+  useEffect(() => persistPreference(LINE_LEVEL_STORAGE_KEY, String(lineLevel)), [lineLevel]);
+  useEffect(() => persistPreference(TYPOGRAPHY_VERSION_KEY, "2"), []);
 
   // Both pages stay mounted so toggling the guide never loses a question
   // being typed. Restore before paint, including when switching PDFs.
@@ -385,8 +382,25 @@ function TypoRow({
   );
 }
 
+function persistPreference(key: string, value: string) {
+  try {
+    safeLocalStorage()?.setItem(key, value);
+  } catch {
+    // Typography controls remain usable when storage is read-only.
+  }
+}
+
 function readStoredLevel(key: string, length: number, fallback: number): number {
-  const raw = safeLocalStorage()?.getItem(key);
+  const storage = safeLocalStorage();
+  if (!storage) return fallback;
+  // The old panel wrote 3/3 on mount even when neither control was touched.
+  // Migrate that pair only once, so deliberately choosing it later still works.
+  if (
+    storage.getItem(TYPOGRAPHY_VERSION_KEY) === null &&
+    storage.getItem(FONT_LEVEL_STORAGE_KEY) === "3" &&
+    storage.getItem(LINE_LEVEL_STORAGE_KEY) === "3"
+  ) return fallback;
+  const raw = storage.getItem(key);
   if (raw == null) return fallback;
   const parsed = Number(raw);
   if (!Number.isFinite(parsed)) return fallback;

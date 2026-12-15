@@ -77,7 +77,7 @@ describe("ConnectionSettingsModal (web) providers", () => {
     renderModal("");
     const select = screen.getByRole("combobox", { name: "Connection provider" });
     const values = Array.from((select as HTMLSelectElement).options).map((option) => option.value);
-    expect(values).toEqual(["cloud", "deepseek", "sjtu", "custom"]);
+    expect(values).toEqual(["cloud", "sjtu", "deepseek", "custom"]);
     await screen.findByText(/填入体验码后/);
   });
 
@@ -101,5 +101,55 @@ describe("ConnectionSettingsModal (web) providers", () => {
     expect(screen.queryByLabelText("Base URL")).not.toBeInTheDocument();
     expect(screen.getByText(/不经过知交的服务器/)).toBeInTheDocument();
     expect(screen.queryByText("今日公开试用码")).not.toBeInTheDocument();
+  });
+});
+
+describe("web settings dialog", () => {
+  function setup() {
+    offerCode(null);
+    const settings = buildWebConnectionSettings({ ...defaultWebSettings(), activeProvider: "sjtu" });
+    const props = {
+      isOpen: true, settings, isSaving: false, isTesting: false, testResult: null,
+      onClose: vi.fn(), onSave: vi.fn(), onChange: vi.fn(), onTest: vi.fn(),
+    };
+    const view = render(<ConnectionSettingsModal {...props} />);
+    const editKey = () => view.rerender(<ConnectionSettingsModal {...props}
+      settings={{ ...settings, sjtu: { ...settings.sjtu, apiKey: "test-only" } }} />);
+    return { ...view, props, editKey };
+  }
+
+  it("keeps the actions outside the scroller and puts preferences inside closed details", () => {
+    const { container } = setup();
+    const body = container.querySelector(".settings-modal-body")!;
+    const more = screen.getByText(/更多阅读设置/).closest("details");
+    expect(more).not.toHaveAttribute("open");
+    expect(more).toContainElement(screen.getByLabelText("Translation trigger"));
+    expect(more).toContainElement(screen.getByLabelText("打开 PDF 后自动生成导读卡"));
+    expect(body).toContainElement(screen.getByText("上海交大师生免费获取方式"));
+    expect(screen.getByRole("link", { name: /申请说明/ })).toHaveAttribute("target", "_blank");
+    for (const name of ["关闭", "测试连接", "保存并关闭"]) {
+      expect(body).not.toContainElement(screen.getByRole("button", { name }));
+    }
+  });
+
+  it.each(["关闭", "遮罩"])("saves an edited key on %s and keeps the dialog open until saved", (where) => {
+    const { props, editKey } = setup();
+    editKey();
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(dialog);
+    expect(props.onSave).not.toHaveBeenCalled();
+    fireEvent.click(where === "关闭" ? screen.getByRole("button", { name: "关闭" }) : dialog.parentElement!);
+    expect(props.onSave).toHaveBeenCalledOnce();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it("offers a way out if the new provider is incomplete", () => {
+    const { props, rerender } = setup();
+    rerender(<ConnectionSettingsModal {...props} settings={{ ...props.settings, activeProvider: "custom" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(props.onSave).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+    expect(props.onClose).toHaveBeenCalledOnce();
   });
 });

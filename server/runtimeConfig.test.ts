@@ -114,3 +114,13 @@ describe("runtime connection config", () => {
     });
   });
 });
+
+describe("desktop reading preferences", () => {
+  it("keeps automatic paper uploads off until opted in and remembers the choice", async () => {
+    const { buildDefaultConnectionSettings, mergeConnectionSettings } = await import("./runtimeConfig");
+    const defaults = buildDefaultConnectionSettings({});
+    expect(defaults.preferences.autoGuide).toBe(false);
+    const stored = { ...defaults, preferences: { ...defaults.preferences, autoGuide: true } };
+    expect(mergeConnectionSettings(defaults, stored).preferences.autoGuide).toBe(true);
+  });
+});

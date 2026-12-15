@@ -1,3 +1,4 @@
+import { buildGuideMessages } from "../prompts.js";
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -24,6 +25,12 @@ export class CodexProvider implements AIProvider {
     this.cwd = options.cwd;
     this.model = options.model;
     this.reasoningEffort = options.reasoningEffort;
+  }
+
+  async streamGuide(paperText: string): Promise<AsyncIterable<string>> {
+    const prompt = buildGuideMessages(paperText).map((message) => message.content).join("\n\n");
+    // Long papers can exceed the OS argument limit, particularly on Windows.
+    return this.runPrompt(prompt);
   }
 
   async streamTranslation(input: TranslationInput): Promise<AsyncIterable<string>> {
@@ -60,9 +67,10 @@ export class CodexProvider implements AIProvider {
           `model_reasoning_effort="${this.reasoningEffort}"`,
           "--output-last-message",
           outputFile,
-          prompt,
+          "-",
         ],
         this.cwd,
+        prompt,
       );
 
       const output = await fs.readFile(outputFile, "utf8");
@@ -84,12 +92,16 @@ export class CodexProvider implements AIProvider {
   }
 }
 
-async function runCodexExec(codexBin: string, args: string[], cwd: string) {
+async function runCodexExec(codexBin: string, args: string[], cwd: string, prompt: string) {
   await new Promise<void>((resolve, reject) => {
     const child = spawn(codexBin, args, {
       cwd,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
     });
+    child.stdin.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EPIPE") reject(error);
+    });
+    child.stdin.end(prompt, "utf8");
     let stdout = "";
     let stderr = "";
     const timeoutId = setTimeout(() => {

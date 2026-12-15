@@ -170,7 +170,7 @@ export function buildWebAppConfig(
     hasApiKey: hasCode,
     isReady: hasCode,
     provider: web.activeProvider,
-    providerOptions: ["cloud", "deepseek", "sjtu", "custom"],
+    providerOptions: ["cloud", "sjtu", "deepseek", "custom"],
     canSwitchProviders: false,
     model,
     modelOptions: [model],
@@ -178,7 +178,7 @@ export function buildWebAppConfig(
     reasoningEffort: null,
     reasoningEffortOptions: [],
     canSwitchReasoningEffort: false,
-    questionActionLabel: "Ask ZhiJiao",
+    questionActionLabel: "知交追问",
     maxSelectionChars: 8000,
     setupRequired: !hasCode,
     connectionLabel: `${providerName} · ${model}`,
@@ -302,9 +302,9 @@ export type PublicTrialCode = {
 // The gateway's current 公开试用码 (GET /v1/public-code — no auth). Null when
 // none is on offer or the gateway can't be reached; either way the settings
 // screen simply doesn't show the box.
-export async function webFetchPublicCode(): Promise<PublicTrialCode | null> {
+export async function webFetchPublicCode(endpoint = "/v1/public-code"): Promise<PublicTrialCode | null> {
   try {
-    const response = await fetch("/v1/public-code", { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    const response = await fetch(endpoint, { cache: "no-store", signal: AbortSignal.timeout(8000) });
     if (!response.ok) {
       return null;
     }

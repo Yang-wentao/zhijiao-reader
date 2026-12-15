@@ -1,6 +1,6 @@
 import { Router, type Response } from "express";
 import type { ProviderName } from "../config.js";
-import { fetchCloudBalance } from "../providers/cloudProvider.js";
+import { DEFAULT_CLOUD_BASE_URL, fetchCloudBalance } from "../providers/cloudProvider.js";
 import type { AIProvider, AskInput, TranslationInput } from "../providers/types.js";
 import type { ConnectionSettings, ConnectionTestInput, ConnectionTestResult } from "../runtimeConfig.js";
 
@@ -42,8 +42,25 @@ export function createAIRouter(options: RouteOptions) {
     res.json(options.getConnectionSettings());
   });
 
-  // Quota/usage for the saved 知交订阅 activation code, used by the header chip.
-  // Returns 400 when no code is configured so the client can stay quiet.
+  // Trial codes are optional and are never substituted for a saved credential.
+  router.get("/cloud/public-code", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const base = options.getConnectionSettings().cloud.baseUrl?.trim() || DEFAULT_CLOUD_BASE_URL;
+    try {
+      const upstream = await fetch(base.replace(/\/+$/, "") + "/v1/public-code", {
+        signal: AbortSignal.timeout(6500),
+      });
+      const body = upstream.ok ? await upstream.json() : null;
+      if (typeof body?.code === "string" && body.code) {
+        res.json({ code: body.code, expiresAt: typeof body.expiresAt === "string" ? body.expiresAt : null });
+        return;
+      }
+    } catch {
+      // Trial availability must never block manual connection setup.
+    }
+    res.json({ code: null });
+  });
+
   router.get("/cloud/balance", async (_req, res) => {
     const cloud = options.getConnectionSettings().cloud;
     if (!cloud?.activationCode?.trim()) {
@@ -132,6 +149,19 @@ export function createAIRouter(options: RouteOptions) {
     res.json(buildConfigResponse(options));
   });
 
+  router.post("/guide/stream", async (req, res) => {
+    if (!options.getIsReady()) {
+      res.status(503).json({ error: getProviderErrorMessage(options.getProviderName()) });
+      return;
+    }
+    const paperText = typeof req.body?.paperText === "string" ? req.body.paperText.trim() : "";
+    if (!paperText || paperText.length > 80_000) {
+      res.status(400).json({ error: !paperText ? "没有可供导读的论文文字。" : "论文文字过长，请缩短后再试。" });
+      return;
+    }
+    await streamSse(res, options.getProvider().streamGuide(paperText));
+  });
+
   router.post("/translate/stream", async (req, res) => {
     const body = req.body as TranslationInput | undefined;
     if (!options.getIsReady()) {
@@ -200,11 +230,12 @@ function buildConfigResponse(options: RouteOptions) {
     reasoningEffort: options.getReasoningEffort(),
     reasoningEffortOptions: options.getReasoningEffortOptions(),
     canSwitchReasoningEffort: options.getCanSwitchReasoningEffort(),
-    questionActionLabel: "Ask ZhiJiao",
+    questionActionLabel: "知交追问",
     maxSelectionChars: MAX_SELECTION_CHARS,
     setupRequired: options.getSetupRequired(),
     connectionLabel: options.getConnectionLabel(),
     notesReady: options.getNotesReady ? options.getNotesReady() : false,
+    autoGuide: options.getConnectionSettings().preferences.autoGuide === true,
     translationTrigger: options.getTranslationTrigger ? options.getTranslationTrigger() : "selection",
     annotationAuthor: options.getAnnotationAuthor ? options.getAnnotationAuthor() : "",
   };

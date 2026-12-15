@@ -280,6 +280,8 @@ describe("App selection flow", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Mouseup selection" }));
 
     await waitFor(() => expect(streamTranslation).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("tab", { name: "论文导读" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "翻译与追问" })).toHaveAttribute("aria-selected", "true");
     // The finished translation carries its timing line.
     expect(await screen.findByText(/^首字 \d+\.\d 秒 · 完成 \d+\.\d 秒$/)).toBeInTheDocument();
   });
@@ -340,7 +342,7 @@ describe("App selection flow", () => {
     fireEvent.click(screen.getByRole("button", { name: "测试连接" }));
     await waitFor(() => expect(testConnectionSettings).toHaveBeenCalledTimes(1));
 
-    fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存并关闭" }));
 
     await waitFor(() => expect(saveConnectionSettings).toHaveBeenCalledTimes(1));
     // The header chip now shows "DeepSeek" + the model's readable name.
@@ -382,10 +384,13 @@ describe("App selection flow", () => {
     fireEvent.click(await screen.findByRole("button", { name: "设置" }));
 
     const providerSelect = await screen.findByRole("combobox", { name: "Connection provider" });
-    expect(screen.getByRole("option", { name: "SJTU API" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "SJTU API（交大 · 校内推荐 ★）" })).toBeInTheDocument();
 
     fireEvent.change(providerSelect, { target: { value: "sjtu" } });
     expect(await screen.findByDisplayValue("https://models.sjtu.edu.cn/api/v1")).toBeInTheDocument();
+    expect(screen.getByText("上海交大师生免费获取方式")).toBeVisible();
+    expect(screen.getByText(/更多阅读设置/).closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByLabelText("打开 PDF 后自动生成导读卡")).not.toBeChecked();
     // The models the SJTU API actually serves (checked against its /models).
     expect(screen.getByRole("option", { name: "V4 Flash（推荐）" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "V4 Flash · 深度思考（较慢）" })).toBeInTheDocument();
