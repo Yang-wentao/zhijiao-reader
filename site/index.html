@@ -67,11 +67,22 @@
   .hero p { font-weight: 450; margin: 26px auto 30px; line-height: 1.8; font-size: clamp(17px,1.4vw,20px); }
   .actions { display: flex; justify-content: center; gap: 15px; }
   #showcase { position: relative; max-width: 1030px; padding-bottom: 22px; }
-  .switches { display: none; align-items: center; justify-content: center; margin: 0 auto 17px; width: fit-content; gap: 8px; }
-  .enhanced .switches { display: flex; }
-  .switches button { color: #425875; padding: 9px 19px; font-size: 16px; border-radius: 24px; font-weight: 550; line-height: 1.5; }
-  .switches button:hover { background: #ffffff8c; }
-  .switches button[aria-pressed="true"] { color: #234f97; background: #fff; box-shadow: 0 2px 11px #3356811a, 0 0 0 1px #acc0df50; }
+  .showcase-controls { display: none; align-items: center; justify-content: center; gap: 14px; margin: 0 auto 17px; }
+  .enhanced .showcase-controls, .switches { display: flex; }
+  .switches { gap: 8px; }
+  .switches button {
+    position: relative; color: #384f70; background: #ffffff8c; border: 1px solid #c7d7ed99;
+    padding: 9px 19px; font-size: 16px; border-radius: 24px; font-weight: 550; line-height: 1.5;
+  }
+  .switches button:hover { background: #fff; border-color: #a5bfe2; }
+  .switches button[aria-pressed="true"] { color: #234f97; background: #fff; border-color: #acc6eb; box-shadow: 0 3px 12px #3356811f; }
+  .rotation {
+    display: grid; place-items: center; flex: none; width: 34px; height: 34px;
+    border-radius: 50%; color: #365887; background: #ffffffb3; border: 1px solid #c8d9ed;
+  }
+  .rotation:hover { background: #fff; color: var(--blue); }
+  .rotation svg { width: 16px; height: 16px; fill: currentColor; }
+  .rotation[data-paused="true"] .pause, .rotation[data-paused="false"] .play { display: none; }
   .frame { position: relative; padding: 8px; border: 1px solid #fffc; border-radius: 25px;
            background: #ffffff8c; box-shadow: 0 30px 65px -23px #2c416f3b,0 4px 13px #254a7c10; }
   .shot { background: #f1f3f5; overflow: hidden; display: flex; position: relative; border-radius: 18px; }
@@ -175,6 +186,11 @@
     html { scroll-behavior: smooth; }
     .btn, .switches button, .files a { transition: background-color .18s, transform .18s, box-shadow .18s; }
     .enhanced .gallery figure:not([hidden]) { animation: appear .24s ease-out; }
+    .cycling .switches button[aria-pressed="true"]::after {
+      content: ""; position: absolute; inset: auto 16% 2px; height: 3px; border-radius: 4px;
+      background: #4276c1; transform-origin: left; animation: countdown var(--interval) linear both;
+    }
+    @keyframes countdown { from { transform: scaleX(0); } to { transform: scaleX(1); } }
     @keyframes appear { from { opacity: .6; transform: translateY(4px); } }
   }
   @media (max-width: 960px) {
@@ -206,7 +222,10 @@
     .actions { gap: 10px; }
     .btn { font-size: 15px; min-height: 48px; padding: 0 16px; border-radius: 12px; gap: 6px; }
     .sky > svg { width: 120%; top: 93px; height: 440px; }
-    .switches { width: 100%; gap: 2px; margin-bottom: 14px; }
+    .showcase-controls { gap: 6px; margin-bottom: 14px; }
+    .switches { flex: 1; gap: 3px; }
+    .rotation { width: 30px; height: 30px; }
+    .enhanced .context { min-height: 7.4em; }
     .switches button { padding: 7px 0; font-size: clamp(13px,3.55vw,15px); flex: 1; border-radius: 11px; gap: 5px; }
     .switches .icon { display: none; }
     .frame { border-radius: 13px; padding: 4px; }
@@ -239,6 +258,7 @@
     .zoom-content > img { width: 960px; }
   }
   @media (max-width: 350px) {
+    .switches button { font-size: 12px; }
     .hero .btn { padding-inline: 11px; font-size: 14px; }
     .bar .btn { padding-inline: 11px; }
     .brand { font-size: 16px; }
@@ -303,11 +323,19 @@
     <p class="demo-note"><span>用当前模型或公开体验码试读。</span><a class="campus-link" href="#sjtu-api">已适配交大 SJTU API · 查看设置<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a></p>
   </div>
   <section id="showcase" class="wrap" aria-label="功能演示">
-    <div class="switches" role="group" aria-label="选择演示画面">
-      <button aria-controls="overview" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#guide"/></svg>论文导读</button>
-      <button aria-controls="navigation" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#pages"/></svg>章节跳转</button>
-      <button aria-controls="math" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#formula"/></svg>公式翻译</button>
-      <button aria-controls="qa" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#ask"/></svg>选段追问</button>
+    <div class="showcase-controls">
+      <div class="switches" role="group" aria-label="选择演示画面">
+        <button aria-controls="overview" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#guide"/></svg>论文导读</button>
+        <button aria-controls="navigation" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#pages"/></svg>章节跳转</button>
+        <button aria-controls="math" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#formula"/></svg>公式翻译</button>
+        <button aria-controls="qa" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#ask"/></svg>选段追问</button>
+      </div>
+      <button type="button" class="rotation" aria-label="暂停自动切换" data-paused="false">
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path class="pause" d="M5 3h3.5v14H5zm6.5 0H15v14h-3.5z"/>
+          <path class="play" d="M5 2.5 17 10 5 17.5z"/>
+        </svg>
+      </button>
     </div>
     <div class="gallery" aria-live="polite">
       <figure id="overview">
@@ -508,25 +536,96 @@
 
   // The links and full gallery also work without JavaScript.
   const showcase = document.querySelector('#showcase');
-  const switches = showcase.querySelectorAll('.switches button');
-  function selectView(selected) {
-    for (const button of switches) {
-      const panel = document.getElementById(button.getAttribute('aria-controls'));
-      button.setAttribute('aria-pressed', button === selected);
-      panel.hidden = button !== selected;
-      const template = panel.querySelector('template');
-      if (!panel.hidden && template) template.replaceWith(template.content);
+  const switches = [...showcase.querySelectorAll('.switches button')];
+  const panels = switches.map(button => document.getElementById(button.getAttribute('aria-controls')));
+  const gallery = showcase.querySelector('.gallery');
+  const rotation = showcase.querySelector('.rotation');
+  const viewer = document.querySelector('dialog');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const interval = 2500;
+  showcase.style.setProperty('--interval', interval + 'ms');
+  let current = 0;
+  let paused = motion.matches;
+  let inView = !('IntersectionObserver' in window);
+  let timer = null;
+
+  // Load only the next frame in advance, keeping the current one on slow connections.
+  function prepare(panel) {
+    const template = panel.querySelector('template');
+    if (template) {
+      for (const image of template.content.querySelectorAll('img')) image.loading = 'eager';
+      template.replaceWith(template.content);
     }
   }
-  for (const button of switches) {
-    button.addEventListener('click', () => selectView(button));
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = null;
+    const running = !paused && inView && !document.hidden && !viewer.open;
+    showcase.classList.toggle('cycling', running);
+    gallery.setAttribute('aria-live', running ? 'off' : 'polite');
+    rotation.dataset.paused = String(paused);
+    rotation.title = paused ? '继续自动切换' : '暂停自动切换';
+    rotation.setAttribute('aria-label', rotation.title);
+    if (!running) return;
+
+    const next = (current + 1) % panels.length;
+    prepare(panels[next]);
+    const pending = setTimeout(async () => {
+      const images = [...panels[next].querySelectorAll('img')];
+      await Promise.allSettled(images.map(image => image.decode()));
+      // A manual selection or zoom may have cancelled this turn mid-download.
+      if (timer !== pending) return;
+      if (images.every(image => image.naturalWidth > 0)) selectView(next);
+      else pause();
+    }, interval);
+    timer = pending;
   }
-  selectView(switches[0]);
+
+  function selectView(index) {
+    current = index;
+    prepare(panels[index]);
+    switches.forEach((button, i) => {
+      button.setAttribute('aria-pressed', String(i === index));
+      panels[i].hidden = i !== index;
+    });
+    schedule();
+  }
+
+  function pause() {
+    paused = true;
+    schedule();
+  }
+
+  switches.forEach((button, index) => button.addEventListener('click', () => {
+    paused = true;
+    selectView(index);
+  }));
+  rotation.addEventListener('click', () => {
+    paused = !paused;
+    schedule();
+  });
+  showcase.addEventListener('focusin', event => {
+    // Escape returns focus to the screenshot while the dialog is closing.
+    // Only pause on keyboard entry into an actively rotating gallery.
+    if (timer !== null && event.target !== rotation && event.target.matches(':focus-visible')) pause();
+  });
+  motion.addEventListener('change', event => { if (event.matches) pause(); });
+  document.addEventListener('visibilitychange', schedule);
+  viewer.addEventListener('close', schedule);
+  selectView(0);
   showcase.classList.add('enhanced');
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      schedule();
+    }).observe(showcase);
+  }
 
   const jump = document.getElementById('jump');
   jump.hidden = false;
   jump.addEventListener('click', () => {
+    pause();
     const navImage = document.querySelector('#navigation img');
     const showPage = navImage.getAttribute('src') !== 'shot-page8.jpg';
     navImage.src = showPage ? 'shot-page8.jpg' : 'shot-navigation.jpg';
@@ -535,7 +634,6 @@
     jump.textContent = showPage ? '返回论文首页' : '演示跳到第 8 页';
   });
 
-  const viewer = document.querySelector('dialog');
   const zoom = viewer.querySelector('.zoom-content');
   if (typeof viewer.showModal === 'function') {
     for (const link of document.querySelectorAll('.shot')) {
@@ -552,6 +650,7 @@
         zoom.classList.toggle('pair', images.length > 1);
         document.getElementById('viewer-title').textContent = link.closest('figure').querySelector('b').textContent;
         viewer.showModal();
+        schedule();
         viewer.scrollTop = 0;
         zoom.scrollLeft = zoom.scrollWidth - zoom.clientWidth;
         viewer.scrollTop = 0;
