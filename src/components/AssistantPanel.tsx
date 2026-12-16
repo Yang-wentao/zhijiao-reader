@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { AssistantPage, CloudBalance, PaperGuide, PassageCard as PassageCardType, ProviderName } from "../types";
+import { IS_WEB_BUILD } from "../lib/appMode";
 import { GuideCard } from "./GuideCard";
 import { PassageCard } from "./PassageCard";
 import { displayModelName } from "../lib/models";
@@ -213,7 +214,7 @@ export function AssistantPanel({
               <strong className="model-value">{chipValue(provider, model, cloudBalance)}</strong>
             </div>
             <button type="button" className="secondary-button" onClick={onOpenSettings} disabled={isUpdatingModel}>
-              设置
+              {IS_WEB_BUILD ? "API 设置" : "设置"}
             </button>
           </div>
         </div>

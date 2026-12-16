@@ -186,6 +186,7 @@ export type ConnectionSettings = {
   // 知交订阅：only an activation code — the API key and model live on the server.
   cloud: {
     activationCode: string;
+    publicTrial?: boolean;
     baseUrl: string;
   };
   codex: {

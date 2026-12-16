@@ -12,7 +12,10 @@ type ConnectionSettingsModalProps = {
   testResult: string | null;
   onClose: () => void;
   onChange: (settings: ConnectionSettings) => void;
-  onSave: () => void;
+  firstSetup?: boolean;
+  testFailed?: boolean;
+  demoAfterSave?: boolean;
+  onSave: (reason?: "close") => void;
   onTest: () => void;
 };
 
@@ -78,6 +81,9 @@ function SettingsDialog({
   isSaving,
   isTesting,
   testResult,
+  firstSetup,
+  testFailed,
+  demoAfterSave,
   onClose,
   onChange,
   onSave,
@@ -93,12 +99,19 @@ function SettingsDialog({
   const incomplete = !credential.trim() || (activeProvider === "custom" &&
     (!settings.custom.baseUrl.trim() || !settings.custom.model.trim()));
 
+  const blocked = firstSetup && (incomplete || isTesting || testFailed);
+  let status = testResult;
+  if (demoAfterSave && !testFailed && (!testResult || activeProvider === "sjtu")) {
+    status = (testResult ? "连接成功，" : "") + "保存后将打开示例论文并生成导读卡。";
+  }
+  if (closeRequested && incomplete) status = "配置还没填完，请补充后保存，或放弃修改。";
+
   function requestClose() {
     if (isSaving) return;
     if (!changed || JSON.stringify(settings) === JSON.stringify(initial.current)) onClose();
     else {
       setCloseRequested(true);
-      if (!incomplete) onSave();
+      if (!incomplete && !blocked) onSave("close");
     }
   }
 
@@ -148,6 +161,7 @@ function SettingsDialog({
                   cloud: {
                     ...settings.cloud,
                     activationCode: event.target.value.trim(),
+                    ...(IS_WEB_BUILD ? { publicTrial: false } : {}),
                   },
                 })
               }
@@ -166,7 +180,7 @@ function SettingsDialog({
                     onClick={() =>
                       onChange({
                         ...settings,
-                        cloud: { ...settings.cloud, activationCode: publicCode.code },
+                        cloud: { ...settings.cloud, activationCode: publicCode.code, ...(IS_WEB_BUILD ? { publicTrial: true } : {}) },
                       })
                     }
                   >
@@ -502,7 +516,7 @@ function SettingsDialog({
                   <a href="https://apps.hpc.sjtu.edu.cn/posts/claw-guide-sjtu-api"
                     target="_blank" rel="noopener noreferrer">申请说明 ↗</a>
                 </div>
-                <p>登录「交我办」搜索「致远一号」，即可申请个人 API Key（每周享校内免费 Token 额度）。将 Key 填入上方并点击底部「保存并关闭」，即可零成本使用知交。</p>
+                <p>在「交我办」搜索「致远一号」，申请个人 API Key，每周享校内免费 Token 额度。填入上方后，点击「测试连接」，成功后再保存。</p>
               </aside>
             )}
             {IS_WEB_BUILD && <p className="settings-section-hint">
@@ -575,7 +589,7 @@ function SettingsDialog({
         aria-label="连接设置"
       >
         <header className="settings-modal-header">
-          <h2>设置</h2>
+          <h2>{IS_WEB_BUILD ? "API 设置" : "设置"}</h2>
           <button type="button" className="secondary-button" onClick={requestClose} disabled={isSaving}>
             关闭
           </button>
@@ -583,9 +597,18 @@ function SettingsDialog({
 
         <div className="settings-modal-body" inert={isSaving}>
           <div className="settings-grid">
-            <label className="settings-field settings-field-wide">
-              <span>服务提供方</span>
+            <div className="settings-field settings-field-wide">
+              <div className="settings-provider-label">
+                <label htmlFor="connection-provider">{IS_WEB_BUILD ? "API 服务提供方" : "服务提供方"}</label>
+                {IS_WEB_BUILD && (activeProvider === "cloud" || activeProvider === "sjtu") && (
+                  <button type="button" className="link-action"
+                    onClick={() => onChange({ ...settings, activeProvider: activeProvider === "cloud" ? "sjtu" : "cloud" })}>
+                    {activeProvider === "cloud" ? "切换至 SJTU API" : "切换至知交订阅"}
+                  </button>
+                )}
+              </div>
               <select
+                id="connection-provider"
                 aria-label="Connection provider"
                 value={settings.activeProvider}
                 onChange={(event) =>
@@ -605,7 +628,7 @@ function SettingsDialog({
                   </optgroup>
                 ))}
               </select>
-            </label>
+            </div>
             {currentSection}
           </div>
 
@@ -753,8 +776,8 @@ function SettingsDialog({
           </p>
         </div>
         <footer className="settings-modal-footer">
-          <div className="settings-test-result" role="status">
-            {closeRequested && incomplete ? "配置还没填完，请补充后保存，或放弃修改。" : testResult}
+          <div className="settings-test-result" role="status" data-failed={testFailed || undefined}>
+            {status}
           </div>
           <div className="settings-actions">
             {changed && closeRequested && (
@@ -765,7 +788,8 @@ function SettingsDialog({
             <button type="button" className="secondary-button" onClick={onTest} disabled={isTesting || isSaving}>
               {isTesting ? "测试中…" : "测试连接"}
             </button>
-            <button type="button" className="primary-button" onClick={onSave} disabled={isSaving}>
+            <button type="button" className="primary-button" onClick={() => onSave()}
+              disabled={isSaving || blocked}>
               {isSaving ? "保存中…" : "保存并关闭"}
             </button>
           </div>

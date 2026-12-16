@@ -36,6 +36,7 @@ import type {
   AssistantPage,
   CloudBalance,
   ConnectionSettings,
+  ConnectionTestResult,
   OpenedPdf,
   PaperGuide,
   PassageCard,
@@ -49,7 +50,7 @@ import type {
 // site/deepseek-v4-report.pdf. Keep this separate from generated-guide caches.
 const SAMPLE_GUIDE = `## 示例导读 · 预置内容
 
-当前没有可用的模型连接。点击下方页码可以试读原文，进入「设置」添加体验码或 API Key 后，可重新生成导读、翻译和追问。
+当前没有可用的模型连接。点击下方页码可以试读原文，进入「API 设置」添加体验码或 API Key 后，可重新生成导读、翻译和追问。
 
 ### 研究问题
 怎样让模型处理更长的上下文，同时控制注意力计算和缓存的成本？
@@ -108,11 +109,11 @@ export default function App() {
   useEffect(() => { configRef.current = config; }, [config]);
   const [configError, setConfigError] = useState<string | null>(null);
   const [connectionSettings, setConnectionSettings] = useState<ConnectionSettings | null>(null);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsMode, setSettingsMode] = useState<"closed" | "settings" | "demo">("closed");
   const connectionTestId = useRef(0);
   const [isTestingConnection, setIsTestingConnection] = useState(false);
   const [isSavingConnection, setIsSavingConnection] = useState(false);
-  const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
+  const [connectionNotice, setConnectionNotice] = useState<ConnectionTestResult | null>(null);
   // Gateway info for 知交订阅 — fetched once when the provider becomes active
   // so the header chip can name the model the gateway actually runs. Quota is
   // deliberately NOT surfaced here; it lives in Settings → 测试连接.
@@ -160,17 +161,21 @@ export default function App() {
         if (cancelled) return;
         setConfig(nextConfig);
         if (IS_WEB_BUILD) {
-          // A one-shot flag set by the homepage button, never by an external URL.
+          // Consume the homepage intent once, even if setup is later dismissed.
+          let demo = false;
           try {
-            if (sessionStorage.getItem("zhijiao-start-demo") === "1") {
-              sessionStorage.removeItem("zhijiao-start-demo");
-              void startDemo();
-            }
+            demo = sessionStorage.getItem("zhijiao-start-demo") === "1";
+            if (demo) sessionStorage.removeItem("zhijiao-start-demo");
           } catch {
-            // Storage is unavailable; the reader still has its own demo button.
+            // Direct visits still offer setup when session storage is unavailable.
+          }
+          if (nextConfig.setupRequired) {
+            void openSettingsModal(demo ? "demo" : "settings");
+          } else if (demo) {
+            void startDemo();
           }
         } else if (nextConfig.setupRequired) {
-          void openSettingsModal(true);
+          void openSettingsModal();
         }
       })
       .catch((error: Error) => {
@@ -419,27 +424,25 @@ export default function App() {
     return entries;
   }, [cards]);
 
-  async function openSettingsModal(forceOpen = false) {
+  async function openSettingsModal(mode: "settings" | "demo" = "settings") {
     try {
       const settings = await fetchConnectionSettings();
       setConnectionSettings(settings);
       setConnectionNotice(null);
-      if (forceOpen || !isSettingsOpen) {
-        setIsSettingsOpen(true);
-      }
+      setSettingsMode(mode);
     } catch (error) {
       setToast(error instanceof Error ? error.message : "无法加载连接设置。");
     }
   }
 
-  async function startDemo() {
+  async function startDemo(savedConfig?: AppConfig) {
     if (demoRequest.current) return;
     const request = new AbortController();
     demoRequest.current = request;
     setDemoLoading(true);
     setDemoError("");
     try {
-      const demoConfig = IS_WEB_BUILD ? await prepareDemoConnection() : config;
+      const demoConfig = savedConfig ?? (IS_WEB_BUILD ? await prepareDemoConnection() : config);
       if (request.signal.aborted) return;
       if (IS_WEB_BUILD && demoConfig) setConfig(demoConfig);
       const response = await fetch("/deepseek-v4-report.pdf", {
@@ -487,7 +490,7 @@ export default function App() {
     if (demo) {
       void generateGuide(nextTab, false, demo === "preview");
     } else if (!currentConfig.isReady) {
-      if (IS_WEB_BUILD) void openSettingsModal(true);
+      if (IS_WEB_BUILD) void openSettingsModal();
     } else if (IS_WEB_BUILD ? loadWebSettings().autoGuide : currentConfig.autoGuide) {
       void generateGuide(nextTab);
     }
@@ -608,7 +611,7 @@ export default function App() {
     if (!activeTabId) {
       return;
     }
-    if (!config.isReady) return openSettingsModal(true);
+    if (!config.isReady) return openSettingsModal();
     const card = createSelectionCardForTab(activeTabId, text, pageNumber, scripts);
     await runTranslation(card, activeTabId);
   }
@@ -686,15 +689,17 @@ export default function App() {
     setIsTestingConnection(true);
     try {
       const result = await testConnectionSettings(connectionSettings);
-      if (id === connectionTestId.current) setConnectionNotice(result.message);
+      if (id === connectionTestId.current) setConnectionNotice(result);
     } catch (error) {
-      if (id === connectionTestId.current) setConnectionNotice(error instanceof Error ? error.message : "连接测试失败。");
+      if (id === connectionTestId.current) {
+        setConnectionNotice({ ok: false, message: error instanceof Error ? error.message : "连接测试失败。" });
+      }
     } finally {
       if (id === connectionTestId.current) setIsTestingConnection(false);
     }
   }
 
-  async function handleConnectionSave() {
+  async function handleConnectionSave(reason?: "close") {
     if (!connectionSettings) {
       return;
     }
@@ -703,11 +708,15 @@ export default function App() {
     try {
       const nextConfig = await saveConnectionSettings(connectionSettings);
       setConfig(nextConfig);
-      setIsSettingsOpen(false);
+      setSettingsMode("closed");
       setDemoError("");
       setToast(`已切换到 ${nextConfig.connectionLabel}`);
+      // An incidental auto-save must not send a paper to the model.
+      if (settingsMode === "demo" && reason !== "close" && nextConfig.isReady) {
+        void startDemo(nextConfig);
+      }
     } catch (error) {
-      setConnectionNotice(error instanceof Error ? error.message : "保存设置失败。");
+      setConnectionNotice({ ok: false, message: error instanceof Error ? error.message : "保存设置失败。" });
     } finally {
       setIsSavingConnection(false);
     }
@@ -790,7 +799,7 @@ export default function App() {
     if (!contextMenu) {
       return;
     }
-    if (!config.isReady) return void openSettingsModal(true);
+    if (!config.isReady) return void openSettingsModal();
     const card = createSelectionCardForTab(
       contextMenu.tabId,
       contextMenu.selection.text,
@@ -1192,7 +1201,7 @@ export default function App() {
             onFileSelected={handleFileSelected}
             demoLoading={demoLoading}
             demoError={demoError}
-            onStartDemo={startDemo}
+            onStartDemo={() => void startDemo()}
             onSelectionCaptured={handleSelectionCaptured}
             onContextSelection={handleContextSelection}
             onTabSelected={setActiveTabId}
@@ -1223,7 +1232,7 @@ export default function App() {
             guide={activeGuide}
             canGenerateGuide={activeTab != null}
             onGenerateGuide={() => {
-              if (!config.isReady) void openSettingsModal(true);
+              if (!config.isReady) void openSettingsModal();
               else if (activeTab) void generateGuide(activeTab, activeGuide != null);
             }}
             onGuideJump={handleGuideJump}
@@ -1235,20 +1244,23 @@ export default function App() {
         }
       />
       <ConnectionSettingsModal
-        isOpen={isSettingsOpen}
+        isOpen={settingsMode !== "closed"}
+        demoAfterSave={settingsMode === "demo"}
+        firstSetup={IS_WEB_BUILD && config.setupRequired}
         settings={connectionSettings}
         isSaving={isSavingConnection}
         isTesting={isTestingConnection}
-        testResult={connectionNotice}
+        testFailed={connectionNotice?.ok === false}
+        testResult={connectionNotice?.message ?? null}
         onClose={() => {
           resetConnectionTest();
-          setIsSettingsOpen(false);
+          setSettingsMode("closed");
         }}
         onChange={(next) => {
           resetConnectionTest();
           setConnectionSettings(next);
         }}
-        onSave={() => void handleConnectionSave()}
+        onSave={(reason) => void handleConnectionSave(reason)}
         onTest={() => void handleConnectionTest()}
       />
       {contextMenu ? (

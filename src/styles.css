@@ -1001,6 +1001,10 @@ textarea {
 }
 
 .settings-modal .settings-grid { gap: 10px 12px; }
+@media (max-height: 760px) {
+  .settings-modal.is-web .settings-grid { row-gap: 8px; }
+  .settings-modal.is-web .settings-reading { margin-top: 8px; }
+}
 .settings-modal .settings-field { gap: 4px; }
 .settings-modal .settings-field input,
 .settings-modal .settings-field select {
@@ -1153,6 +1157,23 @@ textarea {
   grid-column: 1 / -1;
 }
 
+.settings-provider-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  color: #5f6878;
+  font-weight: 500;
+}
+
+.settings-provider-label .link-action {
+  color: #24569d;
+  font-size: inherit;
+  font-weight: 600;
+}
+
 .settings-field span {
   font-size: 0.84rem;
   color: #5f6878;
@@ -1201,6 +1222,7 @@ textarea {
 .settings-actions { justify-content: flex-end; gap: 10px; }
 .settings-discard { margin-right: auto; }
 .settings-test-result:empty { display: none; }
+.settings-test-result[data-failed] { color: #a0362d; }
 .settings-test-result {
   max-height: min(4.5em, 13vh);
   overflow-wrap: anywhere;

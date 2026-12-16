@@ -287,7 +287,9 @@ export async function webSaveConnectionSettings(
   const web = webSettingsFrom(settings);
   if (web.activeProvider === "custom") validateCustomConnection({ provider: "custom", ...web.custom });
   const previous = loadWebSettings();
-  if (previous.publicTrial && previous.activationCode === web.activationCode) web.publicTrial = true;
+  if (settings.cloud.publicTrial || (previous.publicTrial && previous.activationCode === web.activationCode)) {
+    web.publicTrial = true;
+  }
   saveWebSettings(web);
   const balance =
     web.activeProvider === "cloud" ? await webFetchCloudBalance(web.activationCode) : null;
