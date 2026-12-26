@@ -59,13 +59,26 @@
              box-shadow: 0 6px 14px #1a549529, inset 0 1px #ffffff4a; }
   .bar .btn { font-size: 15px; min-height: 42px; padding: 0 18px; border-radius: 12px; }
   .btn:hover { transform: translateY(-2px); box-shadow: 0 7px 15px #26498324; border-color: #829dc7; }
-  .hero { text-align: center; padding: 60px 18px 36px; }
+  .hero { text-align: center; padding: 19px 18px 30px; }
+  .award {
+    display: flex; align-items: center; justify-content: center; gap: 9px;
+    margin-bottom: 17px; font-size: 15px; line-height: 1.5; color: #78511f; font-weight: 550;
+  }
+  .award::before, .award::after {
+    content: ""; width: 50px; height: 1px; margin: 0 5px;
+    background: linear-gradient(90deg, transparent, #d7ab62);
+  }
+  .award::after { transform: rotate(180deg); }
+  .award .icon { width: 22px; height: 22px; stroke: #a26413; fill: #ffdf93; }
+  .award strong { padding-left: 10px; border-left: 1px solid #d7b77f; line-height: 1.12; color: #8c5308; }
+  .hero .trial-note { margin: 8px auto 0; font-size: 16px; line-height: 1.65; color: #304969; }
+  .trial-note b, .trial-note time { white-space: nowrap; color: #204f95; font-weight: 650; }
   h1 { font-size: clamp(50px,5.3vw,80px); font-weight: 750; letter-spacing: -.055em; }
   h1 span { display: inline-block; }
   .ink { position: relative; color: var(--blue); }
   .ink svg { position: absolute; bottom: -.12em; left: 3%; width: 97%; }
-  .hero p { font-weight: 450; margin: 26px auto 30px; line-height: 1.8; font-size: clamp(17px,1.4vw,20px); }
-  .actions { display: flex; justify-content: center; gap: 15px; }
+  .hero p { font-weight: 450; margin: 20px auto 0; line-height: 1.8; font-size: clamp(17px,1.4vw,20px); }
+  .actions { display: flex; justify-content: center; gap: 15px; margin-top: 32px; }
   #showcase { position: relative; max-width: 1030px; padding-bottom: 22px; }
   .showcase-controls { display: none; align-items: center; justify-content: center; gap: 14px; margin: 0 auto 17px; }
   .enhanced .showcase-controls, .switches { display: flex; }
@@ -129,14 +142,8 @@
     color: #6c5035; padding: 7px 12px; background: #f7efe4; border-radius: 8px; font-size: 16px; }
   .compare .shot { aspect-ratio: auto; border-radius: 18px; border: 1px solid var(--line); box-shadow: 0 14px 38px #293f6615; }
   .compare figcaption { color: var(--text); text-align: center; font-size: 14px; margin-top: 16px; }
-  .hero .demo-note { margin: 13px auto 0; font-size: 14px; color: #51617a; }
-  .hero .campus-link {
-    display: inline-flex; align-items: center; gap: 4px;
-    color: #215398; font-weight: 600; white-space: nowrap;
-    margin-left: 12px; text-underline-offset: 4px;
-  }
-  .campus-link:hover { text-decoration: underline; }
-  .campus-link .icon { width: 15px; height: 15px; }
+  .campus-link { color: #215398; font-weight: 600; white-space: nowrap; text-underline-offset: 4px; }
+  .campus-link:hover, .campus-link:focus-visible { text-decoration: underline; }
   #sjtu-api { scroll-margin-top: 40px; }
   #sjtu-api .text-link { margin-top: 10px; font-size: 15px; }
   .team { font-weight: 600; }
@@ -204,6 +211,9 @@
     .files a { padding-inline: 10px; }
     #plans { column-gap: 32px; }
   }
+  @media (min-width: 761px) and (max-width: 840px) {
+    .hero .intro, .trial-note span:last-child { display: block; }
+  }
   @media (max-width: 760px) {
     .wrap { width: calc(100% - 36px); }
     .bar { padding-block: 14px; gap: 12px; }
@@ -211,15 +221,18 @@
     .brand img { width: 38px; height: 38px; }
     .bar .btn { font-size: 14px; min-height: 38px; padding: 0 13px; gap: 6px; }
     nav { display: none; }
-    .hero { padding: 43px 15px 27px; }
-    .hero .demo-note { font-size: 13px; max-width: none; }
+    .hero { padding: 19px 15px 27px; }
+    .award { font-size: 13px; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+    .award::before, .award::after { display: none; }
+    .award .icon { width: 19px; height: 19px; }
+    .hero .trial-note { max-width: none; font-size: clamp(12px, 3.65vw, 14px); margin: 10px -5px 0; }
     h1 { font-size: clamp(40px,10.9vw,58px); line-height: 1.28; }
     h1 span { display: block; width: fit-content; margin-inline: auto; }
     .comma { display: none; }
-    .hero p { max-width: 22em; margin: 23px auto; font-size: 16px; text-wrap: balance; }
+    .hero p { max-width: 22em; margin: 18px auto 0; font-size: 16px; text-wrap: balance; }
     .hero p span { display: block; }
-    .hero .campus-link { margin: 3px 0 0; }
-    .actions { gap: 10px; }
+    .hero .intro { font-size: clamp(13px, 4.1vw, 16px); }
+    .actions { gap: 10px; margin-top: 25px; }
     .btn { font-size: 15px; min-height: 48px; padding: 0 16px; border-radius: 12px; gap: 6px; }
     .sky > svg { width: 120%; top: 93px; height: 440px; }
     .showcase-controls { gap: 6px; margin-bottom: 14px; }
@@ -257,7 +270,11 @@
     .zoom-content { overflow: auto; max-height: calc(92dvh - 57px); }
     .zoom-content > img { width: 960px; }
   }
+  @media (max-width: 415px) {
+    .award strong { flex-basis: 100%; border: 0; padding: 0; font-size: 15px; }
+  }
   @media (max-width: 350px) {
+    .award { font-size: 12px; }
     .switches button { font-size: 12px; }
     .hero .btn { padding-inline: 11px; font-size: 14px; }
     .bar .btn { padding-inline: 11px; }
@@ -314,13 +331,22 @@
     <a class="btn" href="/app/">打开网页版<svg class="icon" aria-hidden="true"><use href="#external"/></svg></a>
   </header>
   <div class="hero">
+    <div class="award">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M6 5H2v2a6 6 0 0 0 5 6M18 5h4v2a6 6 0 0 1-5 6M12 16v4m-4 1h8" fill="none"/>
+        <path d="M6 3h12v5c0 5-3 8-6 8s-6-3-6-8Z"/>
+        <path d="M12 5.3 13 8l2.8.1-2.2 1.8.8 2.8-2.4-1.6-2.4 1.6.8-2.8-2.2-1.8L11 8Z" stroke="none" fill="#a26413"/>
+      </svg>
+      <span>上海交通大学「交我创」智能体创新大赛</span>
+      <strong>决赛三等奖</strong>
+    </div>
     <h1><span>左边读原文<span class="comma">，</span></span><span class="ink">右边看译文<svg viewBox="0 0 340 20" aria-hidden="true"><path d="M1 16Q145 -8 336 9Q207 4 3 20Z" fill="#edb451"/></svg></span></h1>
-    <p><span>为理工科研究生而作。</span><span>论文导读卡、公式翻译与术语解析、选段总结与追问。</span></p>
     <div class="actions">
       <a id="demo" class="btn primary" href="/app/">一键体验<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
       <a class="btn" href="#download"><svg class="icon" aria-hidden="true"><use href="#down"/></svg>下载桌面版</a>
     </div>
-    <p class="demo-note"><span>首次试读先选服务，可使用公开试用码。</span><a class="campus-link" href="#sjtu-api">已适配交大 SJTU API · 查看设置<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a></p>
+    <p><span class="intro">为理工科研究生而作，<a class="campus-link" href="#sjtu-api">已适配交大 SJTU API</a>。</span><span>论文导读卡、公式翻译与</span><span>术语解析、选段总结与追问。</span></p>
+    <p class="trial-note" hidden><span>即日起至 <time datetime="2027-01-16">2027 年 1 月 16 日</time>，</span><span>「知交订阅」免费提供官方 <b>DeepSeek V4.1 Flash</b>。</span><span>祝同学们学习愉快～</span></p>
   </div>
   <section id="showcase" class="wrap" aria-label="功能演示">
     <div class="showcase-controls">
@@ -524,6 +550,16 @@
   <div class="zoom-content" tabindex="0" aria-label="产品截图，可滚动查看"></div>
 </dialog>
 <script>
+  // Match the public trial's exclusive cutoff in Beijing, including tabs left open.
+  const trialNote = document.querySelector('.trial-note');
+  const trialEnd = Date.parse('2027-01-17T00:00:00+08:00');
+  function updateTrialNote() {
+    const remaining = trialEnd - Date.now();
+    trialNote.hidden = remaining <= 0;
+    if (remaining > 0) setTimeout(updateTrialNote, Math.min(remaining, 2147483647));
+  }
+  updateTrialNote();
+
   // A normal /app/ visit stays on the reader. Only this button requests the sample.
   document.getElementById('demo').addEventListener('click', (event) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
