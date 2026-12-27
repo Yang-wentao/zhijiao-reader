@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>知交文献阅读 · 订阅管理</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/stats/panel.css">
+  <script src="/stats/panel.js" defer></script>
+</head>
+<body>
+  <main id="gate" hidden>
+    <form id="login" class="surface">
+      <div class="brand"><img src="/icon.png" alt="">知交文献阅读</div>
+      <h1>登录管理台</h1>
+      <p>查看使用情况，管理知交订阅码。</p>
+      <input type="hidden" autocomplete="username" value="知交管理员">
+      <label for="password">管理密码</label>
+      <input type="password" id="password" autocomplete="current-password" required maxlength="256" placeholder="请输入管理密码">
+      <button class="primary wide" id="submitLogin">登录</button>
+      <div class="error" role="alert" id="loginError"></div>
+    </form>
+  </main>
+  <div id="panel" hidden>
+    <header>
+      <div class="wrap bar">
+        <div class="brand"><img src="/icon.png" alt="">知交文献阅读 <span>管理台</span></div>
+        <nav aria-label="后台导航">
+          <button id="showOverview" aria-pressed="true">用量概览</button>
+          <button id="showCodes" aria-pressed="false">订阅码管理</button>
+        </nav>
+        <button id="logout">退出登录</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="heading">
+        <div><h1 id="title">用量概览</h1><p id="updated"></p></div>
+        <div class="buttons">
+          <button id="refresh" class="outline">刷新</button>
+          <button class="primary" id="openIssue">＋ 发放订阅码</button>
+        </div>
+      </div>
+      <div class="error" role="alert" id="panelError"></div>
+      <section id="overview">
+        <div class="metrics" id="metrics"></div>
+        <article class="surface">
+          <div class="row"><h2>调用趋势</h2>
+            <div class="switch" aria-label="统计范围">
+              <button id="week" aria-pressed="true">近 7 天</button><button id="month" aria-pressed="false">近 30 天</button>
+            </div>
+          </div>
+          <div id="legend" class="legend"></div>
+          <div class="chart" id="chart" aria-label="每日调用次数，选中日期查看明细"></div>
+          <p id="dayDetails" aria-live="polite"></p>
+        </article>
+        <article class="surface">
+          <div class="row"><h2>最近调用</h2><button class="link" id="toCodes">管理订阅码 →</button></div>
+          <div class="tableBox">
+            <table><thead><tr><th>时间</th><th>功能</th><th>订阅码备注</th><th>Tokens</th></tr></thead>
+            <tbody id="latest"></tbody></table>
+          </div>
+        </article>
+        <footer>仅统计通过「知交订阅」网关记账的请求，含部分中断请求的估计用量。自带 API 的使用情况不在统计内。</footer>
+      </section>
+      <section id="codes" class="surface" hidden>
+        <div class="row filters">
+          <input type="search" aria-label="搜索订阅码" id="search" placeholder="搜索备注或末四位">
+          <select id="filter" aria-label="筛选订阅码">
+            <option value="all">全部订阅码</option><option value="public">公开试用</option><option value="private">个人专用</option>
+            <option value="available">可用</option><option value="inactive">已停用</option><option value="expired">已过期</option><option value="empty">额度用尽</option>
+          </select>
+          <p id="count"></p>
+        </div>
+        <div class="tableBox">
+          <table class="codesTable"><thead><tr><th>备注与类型</th><th>订阅码</th><th>状态</th><th>本月已用 / 额度</th><th>到期时间</th><th>操作</th></tr></thead>
+          <tbody id="codeRows"></tbody></table>
+        </div>
+      </section>
+    </main>
+  </div>
+  <dialog id="editor" aria-labelledby="editorTitle">
+    <form id="change">
+      <div class="row"><h2 id="editorTitle"></h2><button type="button" aria-label="关闭" id="close">×</button></div>
+      <p id="context"></p>
+      <div id="fields"></div>
+      <p id="summary"></p>
+      <div class="error" role="alert" id="changeError"></div>
+      <div class="buttons">
+        <button type="button" id="cancel" class="outline">取消</button>
+        <button type="submit" id="confirm" class="primary">确认</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body></html>

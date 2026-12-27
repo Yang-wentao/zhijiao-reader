@@ -2,6 +2,7 @@
 // The SSE event protocol (status / delta / done / error) matches the desktop
 // app's existing /api/*/stream contract so the client-side parser is reused.
 import express from "express";
+import { statsRouter } from "./stats/router.mjs";
 import { loadEnv, CLOUD_DIR } from "./env.mjs";
 import { CloudDb } from "./db.mjs";
 import { buildAskMessages, buildGuideMessages, buildTranslationMessages } from "./prompts.mjs";
@@ -62,6 +63,7 @@ export function createApp({
   adminThrottle = new AuthThrottle({ maxFailures: 5 }),
 }) {
   const app = express();
+  app.use("/stats", statsRouter({ db, clientIp }));
   app.use(express.json({ limit: "1mb" }));
 
   // Keep the limiters' per-key maps from accumulating every code / IP ever
