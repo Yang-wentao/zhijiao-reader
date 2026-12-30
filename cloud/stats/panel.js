@@ -41,7 +41,10 @@ function lock(message = "") {
 async function request(path, body) {
   const start = generation;
   const response = await fetch("/stats/api/" + path, {
-    mode: "same-origin", cache: "no-store", signal: AbortSignal.timeout(18000),
+    // WebKit sends Origin: null on same-origin POSTs under the page's no-referrer policy.
+    // Keep the API same-origin and let it receive the origin required by the CSRF check.
+    mode: "same-origin", referrerPolicy: "same-origin",
+    cache: "no-store", signal: AbortSignal.timeout(18000),
     ...(body ? { method: "POST", headers: { "Content-Type": "application/json", "X-ZJ-Panel": "1" },
       body: JSON.stringify(body) } : {}),
   });
